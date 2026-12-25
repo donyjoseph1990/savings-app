@@ -1,6 +1,9 @@
 package com.savingsapp.daily
 
 import android.content.Context
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class UserProfile(
     val name: String,
@@ -12,8 +15,21 @@ data class UserProfile(
     val bankLast4: String
 )
 
+data class SavingsStats(
+    val totalSaved: Double,
+    val todaySavedAmount: Double,
+    val isTodayCompleted: Boolean,
+    val currentStreak: Int,
+    val penaltyAmount: Double,
+    val strikes: Int,
+    val status: String,
+    val lastEventText: String
+)
+
 object UserPrefs {
-    private const val PREF_NAME = "daily_savings_prefs"
+    const val PREF_NAME = "daily_savings_prefs"
+
+    fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     fun saveUser(context: Context, user: UserProfile) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
@@ -42,6 +58,48 @@ object UserPrefs {
             bankName = p.getString("bank_name", "") ?: "",
             bankLast4 = p.getString("bank_last4", "") ?: ""
         )
+    }
+
+    fun getStats(context: Context): SavingsStats {
+        val p = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val today = todayKey()
+        val lastDate = p.getString("last_saved_date", "") ?: ""
+        val todayAmt = if (lastDate == today) p.getFloat("today_saved_amount", 0f).toDouble() else 0.0
+        val completedDate = p.getString("completed_date", "") ?: ""
+        return SavingsStats(
+            totalSaved = p.getFloat("total_saved", 0f).toDouble(),
+            todaySavedAmount = todayAmt,
+            isTodayCompleted = (completedDate == today),
+            currentStreak = p.getInt("current_streak", 0),
+            penaltyAmount = p.getFloat("penalty_amount", 0f).toDouble(),
+            strikes = p.getInt("strikes", 0),
+            status = p.getString("status", "ACTIVE") ?: "ACTIVE",
+            lastEventText = p.getString("last_event_text", "Waiting for first bank deposit...") ?: ""
+        )
+    }
+
+    fun saveStats(context: Context, stats: SavingsStats, markTodayDate: Boolean = false) {
+        val edit = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("total_saved", stats.totalSaved.toFloat())
+            .putFloat("today_saved_amount", stats.todaySavedAmount.toFloat())
+            .putInt("current_streak", stats.currentStreak)
+            .putFloat("penalty_amount", stats.penaltyAmount.toFloat())
+            .putInt("strikes", stats.strikes)
+            .putString("status", stats.status)
+            .putString("last_event_text", stats.lastEventText)
+        if (markTodayDate) edit.putString("last_saved_date", todayKey())
+        if (stats.isTodayCompleted) edit.putString("completed_date", todayKey())
+        edit.apply()
+    }
+
+    fun isDuplicateNotification(context: Context, hash: Int): Boolean {
+        val p = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val lastHash = p.getInt("last_notif_hash", 0)
+        val lastTime = p.getLong("last_notif_time", 0L)
+        val now = System.currentTimeMillis()
+        if (hash == lastHash && (now - lastTime) < 15000L) return true
+        p.edit().putInt("last_notif_hash", hash).putLong("last_notif_time", now).apply()
+        return false
     }
 
     fun logout(context: Context) {

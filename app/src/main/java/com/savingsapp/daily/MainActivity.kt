@@ -5,13 +5,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -34,6 +31,7 @@ fun AppRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isLoggedIn by remember { mutableStateOf(UserPrefs.isLoggedIn(context)) }
+    var allPermsGranted by remember { mutableStateOf(PermissionChecker.checkAll(context).allGranted) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var isDownloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableStateOf(0) }
@@ -71,10 +69,13 @@ fun AppRoot() {
         )
     }
 
-    if (!isLoggedIn) {
-        AuthScreen(onSuccess = { isLoggedIn = true })
-    } else {
-        Phase2HomeScreen(
+    when {
+        !isLoggedIn -> AuthScreen(onSuccess = {
+            isLoggedIn = true
+            allPermsGranted = PermissionChecker.checkAll(context).allGranted
+        })
+        !allPermsGranted -> PermissionsScreen(onAllGranted = { allPermsGranted = true })
+        else -> DashboardScreen(
             onLogout = { UserPrefs.logout(context); isLoggedIn = false },
             onCheckUpdate = {
                 scope.launch {
@@ -84,45 +85,5 @@ fun AppRoot() {
                 }
             }
         )
-    }
-}
-
-@Composable
-fun Phase2HomeScreen(onLogout: () -> Unit, onCheckUpdate: () -> Unit) {
-    val context = LocalContext.current
-    val user = remember { UserPrefs.getUser(context) }
-
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        AnimatedVaultLogo(size = 76.dp)
-        Spacer(modifier = Modifier.height(14.dp))
-        Text("Welcome, ${user.name}!", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
-        Spacer(modifier = Modifier.height(16.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Text("Daily Target: ${user.currency} ${user.dailyTarget.toInt()}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text("Bank: ${user.bankName} (•••• ${user.bankLast4})")
-                Text("Phone: +${user.phone}")
-                Text("Email: ${user.email}")
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Version: v${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Spacer(modifier = Modifier.height(20.dp))
-        Button(onClick = onCheckUpdate, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            Text("Check for Updates")
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        OutlinedButton(onClick = onLogout, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            Text("Sign Out")
-        }
     }
 }
