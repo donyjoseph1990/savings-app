@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "833883918409",
+    "project_id": "daily-savings-f5c65",
+    "storage_bucket": "daily-savings-f5c65.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:833883918409:android:8643ee7242f8242752ef98",
+        "android_client_info": {
+          "package_name": "com.savingsapp.daily"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDgpKp9mS5W8b47E8ZnGGOk3CqwahK5B_o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
