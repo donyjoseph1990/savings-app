@@ -11,11 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NagScheduler.createChannels(this)
         setContent {
             DailySavingsTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -32,11 +34,47 @@ fun AppRoot() {
     val scope = rememberCoroutineScope()
     var isLoggedIn by remember { mutableStateOf(UserPrefs.isLoggedIn(context)) }
     var allPermsGranted by remember { mutableStateOf(PermissionChecker.checkAll(context).allGranted) }
+    var accountStatus by remember { mutableStateOf(UserPrefs.getStats(context).status) }
+    var strikes by remember { mutableStateOf(UserPrefs.getStats(context).strikes) }
+
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var isDownloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) { updateInfo = AutoUpdater.checkForUpdate() }
+
+    // Real-time Firestore listener for Ban Status & Remote Sync
+    DisposableEffect(isLoggedIn) {
+        val phone = if (isLoggedIn) UserPrefs.getUser(context).phone else ""
+        val reg = if (phone.isNotEmpty()) {
+            FirebaseFirestore.getInstance()
+                .collection("users")
+                .document(phone)
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null && snap.exists()) {
+                        val remoteStatus = snap.getString("status") ?: "ACTIVE"
+                        val remoteStrikes = (snap.getLong("strikes") ?: 0L).toInt()
+                        accountStatus = remoteStatus
+                        strikes = remoteStrikes
+                        val local = UserPrefs.getStats(context)
+                        if (local.status != remoteStatus || local.strikes != remoteStrikes) {
+                            UserPrefs.saveStats(context, local.copy(status = remoteStatus, strikes = remoteStrikes))
+                        }
+                        if (remoteStatus == "BANNED") {
+                            NagScheduler.cancelNagging(context)
+                        }
+                    }
+                }
+        } else null
+        onDispose { reg?.remove() }
+    }
+
+    // Start Nagging Engine once logged in & all permissions granted
+    LaunchedEffect(isLoggedIn, allPermsGranted, accountStatus) {
+        if (isLoggedIn && allPermsGranted && accountStatus != "BANNED") {
+            NagScheduler.scheduleNext(context)
+        }
+    }
 
     if (updateInfo != null) {
         AlertDialog(
@@ -73,10 +111,24 @@ fun AppRoot() {
         !isLoggedIn -> AuthScreen(onSuccess = {
             isLoggedIn = true
             allPermsGranted = PermissionChecker.checkAll(context).allGranted
+            accountStatus = UserPrefs.getStats(context).status
         })
+        accountStatus == "BANNED" -> BannedScreen(
+            userName = UserPrefs.getUser(context).name,
+            strikes = strikes,
+            onSignOut = {
+                NagScheduler.cancelNagging(context)
+                UserPrefs.logout(context)
+                isLoggedIn = false
+            }
+        )
         !allPermsGranted -> PermissionsScreen(onAllGranted = { allPermsGranted = true })
         else -> DashboardScreen(
-            onLogout = { UserPrefs.logout(context); isLoggedIn = false },
+            onLogout = {
+                NagScheduler.cancelNagging(context)
+                UserPrefs.logout(context)
+                isLoggedIn = false
+            },
             onCheckUpdate = {
                 scope.launch {
                     val info = AutoUpdater.checkForUpdate()

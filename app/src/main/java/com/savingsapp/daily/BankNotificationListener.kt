@@ -26,7 +26,6 @@ class BankNotificationListener : NotificationListenerService() {
         val lower = fullMessage.lowercase()
         val user = UserPrefs.getUser(applicationContext)
 
-        // Match user's account last 4 digits OR bank name keyword
         val hasLast4 = user.bankLast4.length == 4 && lower.contains(user.bankLast4)
         val bankTokens = user.bankName.lowercase()
             .replace("(", " ").replace(")", " ")
@@ -57,6 +56,8 @@ class BankNotificationListener : NotificationListenerService() {
 
     private fun processTransaction(user: UserProfile, amount: Double, isCredit: Boolean) {
         val current = UserPrefs.getStats(applicationContext)
+        if (current.status == "BANNED") return
+
         val requiredToday = user.dailyTarget + current.penaltyAmount
 
         val updated = if (isCredit) {
@@ -66,6 +67,17 @@ class BankNotificationListener : NotificationListenerService() {
             val newStreak = if (hitGoalNow) current.currentStreak + 1 else current.currentStreak
             val newPenalty = if (hitGoalNow) 0.0 else current.penaltyAmount
             val completed = current.isTodayCompleted || hitGoalNow
+
+            if (completed) {
+                NagScheduler.cancelNagging(applicationContext)
+                NagScheduler.scheduleNext(applicationContext)
+                NagScheduler.showEventAlert(
+                    applicationContext,
+                    "Today's Target Saved!",
+                    "Awesome! ${user.currency} ${formatAmt(amount)} detected. Your streak is now $newStreak days. Reminders silenced until tomorrow.",
+                    isWarning = false
+                )
+            }
 
             current.copy(
                 totalSaved = newTotal,
@@ -79,6 +91,25 @@ class BankNotificationListener : NotificationListenerService() {
             val newPenalty = current.penaltyAmount + amount
             val newStrikes = current.strikes + 1
             val newStatus = if (newStrikes >= 3) "BANNED" else current.status
+
+            if (newStatus == "BANNED") {
+                NagScheduler.cancelNagging(applicationContext)
+                NagScheduler.showEventAlert(
+                    applicationContext,
+                    "Account Suspended (3/3 Strikes)",
+                    "Repeated withdrawals detected. Your account has been banned from the savings community.",
+                    isWarning = true
+                )
+            } else {
+                NagScheduler.showEventAlert(
+                    applicationContext,
+                    "Withdrawal Warning! (Strike $newStrikes/3)",
+                    "You withdrew ${user.currency} ${formatAmt(amount)}. It has been added to your required savings target. 3 strikes will ban your account.",
+                    isWarning = true
+                )
+                NagScheduler.scheduleNext(applicationContext)
+            }
+
             current.copy(
                 penaltyAmount = newPenalty,
                 strikes = newStrikes,
