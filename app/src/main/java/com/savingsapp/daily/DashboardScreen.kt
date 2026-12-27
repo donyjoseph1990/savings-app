@@ -87,6 +87,7 @@ fun DashboardScreen(
     var stats by remember { mutableStateOf(UserPrefs.getStats(context)) }
     var introPhase by remember { mutableStateOf(true) }
     var permsHealthy by remember { mutableStateOf(PermissionChecker.checkAll(context).notifListener) }
+    var activeTab by remember { mutableStateOf("DAILY") }
 
     var secretTapCount by remember { mutableStateOf(0) }
     var lastTapTime by remember { mutableStateOf(0L) }
@@ -202,36 +203,23 @@ fun DashboardScreen(
                             }
                         }
                     }
-
                     Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(color = MintContainer)
                     Spacer(modifier = Modifier.height(10.dp))
                     Text("Or Enter Custom Daily Amount", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
                     Spacer(modifier = Modifier.height(6.dp))
                     OutlinedTextField(
-                        value = customPlanInput,
-                        onValueChange = { if (it.length <= 6) customPlanInput = it.filter { c -> c.isDigit() } },
-                        label = { Text("Custom Amount (${user.currency}, min 100)") },
-                        placeholder = { Text("e.g. 125, 200, 500") },
-                        isError = customTooLow || (usingCustom && downgradeBlocked),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        value = customPlanInput, onValueChange = { if (it.length <= 6) customPlanInput = it.filter { c -> c.isDigit() } },
+                        label = { Text("Custom Amount (${user.currency}, min 100)") }, placeholder = { Text("e.g. 125, 200, 500") },
+                        isError = customTooLow || (usingCustom && downgradeBlocked), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
                     )
                     if (customTooLow) {
-                        Text(
-                            text = "Minimum custom amount is 100. Starting with at least 100/day truly helps your wealth grow meaningfully!",
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.error, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp)
-                        )
+                        Text("Minimum custom amount is 100. Starting with at least 100/day truly helps your wealth grow meaningfully!", fontSize = 11.sp, color = MaterialTheme.colorScheme.error, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp))
                     } else if (usingCustom && downgradeBlocked) {
-                        Text(
-                            text = "Downgrade is locked for $cooldownDays more days. Choose ${user.currency} $currentAmt or higher.",
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.error, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp)
-                        )
+                        Text("Downgrade is locked for $cooldownDays more days. Choose ${user.currency} $currentAmt or higher.", fontSize = 11.sp, color = MaterialTheme.colorScheme.error, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp))
                     } else if (usingCustom && customVal != null && customVal >= 100) {
-                        Text(
-                            text = "365-Day Goal: ${user.currency} ${formatMoney(customVal * 365.0)} / year",
-                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary, modifier = Modifier.padding(top = 4.dp)
-                        )
+                        Text("365-Day Goal: ${user.currency} ${formatMoney(customVal * 365.0)} / year", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             },
@@ -323,126 +311,156 @@ fun DashboardScreen(
 
         AnimatedVisibility(visible = !introPhase, enter = fadeIn(tween(550)) + slideInVertically(tween(550)) { it / 5 }) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Spacer(modifier = Modifier.height(14.dp))
-
-                if (!permsHealthy) {
-                    Surface(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = RoundedCornerShape(18.dp), color = Color(0xFFFFEBEE)) {
-                        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Auto-Sync Paused", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFB71C1C))
-                                Text("Re-enable Notification Access to auto-detect deposits.", fontSize = 11.sp, color = Color(0xFF7F0000))
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Fix", fontSize = 12.sp) }
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(
-                        Brush.linearGradient(if (stats.isTodayCompleted) listOf(Color(0xFF0B6E4F), Color(0xFF064E3B)) else listOf(Color(0xFF063829), Color(0xFF0A5C43)))
-                    ).padding(22.dp)
-                ) {
-                    Column {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Surface(shape = RoundedCornerShape(50), color = if (stats.isTodayCompleted) Color(0xFF34D399).copy(alpha = 0.25f) else Color(0xFFF4C430).copy(alpha = 0.22f)) {
-                                Text(if (stats.isTodayCompleted) "✓ SAVED TODAY" else "TODAY'S TARGET", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (stats.isTodayCompleted) Color(0xFFA7F3D0) else Color(0xFFF4C430), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-                            }
-                            Text("Plan: ${user.currency} ${formatMoney(user.dailyTarget)}/day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFA7F3D0))
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text("${user.currency} ${formatMoney(todayRequired)}", fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        if (activePenalty > 0) {
-                            Text("Includes ${user.currency} ${formatMoney(activePenalty)} withdrawal recovery", fontSize = 12.sp, color = Color(0xFFFFCDD2))
-                        } else if (stats.isTodayCompleted) {
-                            Text("Great job! Today's deposit is locked into your savings.", fontSize = 12.sp, color = Color(0xFFA7F3D0))
-                        } else {
-                            Text("Bank SMS missed? Upload your payment screenshot to verify instantly.", fontSize = 12.sp, color = Color(0xFFD1FAE5))
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Button(
-                                enabled = !verifyingReceipt,
-                                onClick = { receiptPicker.launch("image/*") },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF4C430), contentColor = EmeraldDark),
-                                shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                            ) { Text(if (verifyingReceipt) "Verifying Receipt..." else "Verify Payment Screenshot", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Total Saved", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text("${user.currency} ${formatMoney(animTotalSaved.toDouble())}", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = EmeraldPrimary)
-                            Text("Growing every day", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Active Streak", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text("${stats.currentStreak} Days", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = EmeraldDark)
-                            Text("Strikes: ${stats.strikes}/3", fontSize = 11.sp, color = if (stats.strikes > 0) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column {
-                                Text("365-Day Wealth Goal", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
-                                Text("${user.currency} ${formatMoney(user.dailyTarget)} daily plan", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            TextButton(onClick = { selectedNewAmount = user.dailyTarget.toInt(); customPlanInput = ""; showPlanDialog = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                Text("Change Plan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LinearProgressIndicator(progress = { animProgress }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)), color = EmeraldPrimary, trackColor = MintContainer)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${(animProgress * 100).toInt()}% Achieved", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
-                            Text("${user.currency} ${formatMoney(yearlyGoal)} Goal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldDark)
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = MintContainer)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column { Text("Days Completed", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("$daysPaid days", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldDark) }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("Days Left", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("$daysLeft days", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldDark) }
-                            Column(horizontalAlignment = Alignment.End) { Text("Remaining Goal", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("${user.currency} ${formatMoney(remainingGoal)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary) }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MintContainer.copy(alpha = 0.55f)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("DAILY DISCIPLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("\"$todayQuote\"", fontSize = 13.sp, fontStyle = FontStyle.Italic, color = EmeraldDark, lineHeight = 19.sp)
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("🔒 Linked Account (•••• ${user.bankLast4})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = EmeraldDark)
-                            Text(if (permsHealthy) "${user.bankName} • Auto-Sync Active" else "Auto-Sync Paused", fontSize = 11.sp, color = if (permsHealthy) EmeraldPrimary else Color(0xFFB71C1C))
+                // Sleek Pill Switcher: Daily | Monthly
+                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(50), color = MintContainer.copy(alpha = 0.65f)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                        listOf("DAILY" to "Daily Savings", "MONTHLY" to "Monthly Savings").forEach { (key, label) ->
+                            val selected = activeTab == key
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) EmeraldPrimary else Color.Transparent)
+                                    .clickable { activeTab = key }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.White else EmeraldDark
+                                )
+                            }
                         }
-                        TextButton(onClick = { newBankName = user.bankName; newBankLast4 = user.bankLast4; showBankDialog = true }) {
-                            Text("Change", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (activeTab == "MONTHLY") {
+                    MonthlySavingsSection(user = user, dailyTotalSaved = stats.totalSaved)
+                } else {
+                    if (!permsHealthy) {
+                        Surface(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = RoundedCornerShape(18.dp), color = Color(0xFFFFEBEE)) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Auto-Sync Paused", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFB71C1C))
+                                    Text("Re-enable Notification Access to auto-detect deposits.", fontSize = 11.sp, color = Color(0xFF7F0000))
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Fix", fontSize = 12.sp) }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(
+                            Brush.linearGradient(if (stats.isTodayCompleted) listOf(Color(0xFF0B6E4F), Color(0xFF064E3B)) else listOf(Color(0xFF063829), Color(0xFF0A5C43)))
+                        ).padding(22.dp)
+                    ) {
+                        Column {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Surface(shape = RoundedCornerShape(50), color = if (stats.isTodayCompleted) Color(0xFF34D399).copy(alpha = 0.25f) else Color(0xFFF4C430).copy(alpha = 0.22f)) {
+                                    Text(if (stats.isTodayCompleted) "✓ SAVED TODAY" else "TODAY'S TARGET", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (stats.isTodayCompleted) Color(0xFFA7F3D0) else Color(0xFFF4C430), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                }
+                                Text("Plan: ${user.currency} ${formatMoney(user.dailyTarget)}/day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFA7F3D0))
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text("${user.currency} ${formatMoney(todayRequired)}", fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            if (activePenalty > 0) {
+                                Text("Includes ${user.currency} ${formatMoney(activePenalty)} withdrawal recovery", fontSize = 12.sp, color = Color(0xFFFFCDD2))
+                            } else if (stats.isTodayCompleted) {
+                                Text("Great job! Today's deposit is locked into your savings.", fontSize = 12.sp, color = Color(0xFFA7F3D0))
+                            } else {
+                                Text("Bank SMS missed? Upload your payment screenshot to verify instantly.", fontSize = 12.sp, color = Color(0xFFD1FAE5))
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(
+                                    enabled = !verifyingReceipt,
+                                    onClick = { receiptPicker.launch("image/*") },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF4C430), contentColor = EmeraldDark),
+                                    shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                ) { Text(if (verifyingReceipt) "Verifying Receipt..." else "Verify Payment Screenshot", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("Total Saved", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("${user.currency} ${formatMoney(animTotalSaved.toDouble())}", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = EmeraldPrimary)
+                                Text("Growing every day", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("Active Streak", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("${stats.currentStreak} Days", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = EmeraldDark)
+                                Text("Strikes: ${stats.strikes}/3", fontSize = 11.sp, color = if (stats.strikes > 0) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column {
+                                    Text("365-Day Wealth Goal", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
+                                    Text("${user.currency} ${formatMoney(user.dailyTarget)} daily plan", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { selectedNewAmount = user.dailyTarget.toInt(); customPlanInput = ""; showPlanDialog = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                    Text("Change Plan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LinearProgressIndicator(progress = { animProgress }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)), color = EmeraldPrimary, trackColor = MintContainer)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${(animProgress * 100).toInt()}% Achieved", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
+                                Text("${user.currency} ${formatMoney(yearlyGoal)} Goal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldDark)
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = MintContainer)
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column { Text("Days Completed", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("$daysPaid days", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldDark) }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("Days Left", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("$daysLeft days", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldDark) }
+                                Column(horizontalAlignment = Alignment.End) { Text("Remaining Goal", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("${user.currency} ${formatMoney(remainingGoal)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary) }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MintContainer.copy(alpha = 0.55f)) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text("DAILY DISCIPLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("\"$todayQuote\"", fontSize = 13.sp, fontStyle = FontStyle.Italic, color = EmeraldDark, lineHeight = 19.sp)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("🔒 Linked Account (•••• ${user.bankLast4})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = EmeraldDark)
+                                Text(if (permsHealthy) "${user.bankName} • Auto-Sync Active" else "Auto-Sync Paused", fontSize = 11.sp, color = if (permsHealthy) EmeraldPrimary else Color(0xFFB71C1C))
+                            }
+                            TextButton(onClick = { newBankName = user.bankName; newBankLast4 = user.bankLast4; showBankDialog = true }) {
+                                Text("Change", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                            }
                         }
                     }
                 }
