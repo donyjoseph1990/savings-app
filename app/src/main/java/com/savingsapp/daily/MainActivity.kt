@@ -44,6 +44,7 @@ fun AppRoot() {
 
     LaunchedEffect(Unit) { updateInfo = AutoUpdater.checkForUpdate() }
 
+    // Real-time Firestore listener: syncs Ban status + restores cloud stats on reinstall/new device
     DisposableEffect(isLoggedIn) {
         val phone = if (isLoggedIn) UserPrefs.getUser(context).phone else ""
         val reg = if (phone.isNotEmpty()) {
@@ -54,11 +55,35 @@ fun AppRoot() {
                     if (snap != null && snap.exists()) {
                         val remoteStatus = snap.getString("status") ?: "ACTIVE"
                         val remoteStrikes = (snap.getLong("strikes") ?: 0L).toInt()
+                        val remoteTotal = snap.getDouble("totalSaved") ?: 0.0
+                        val remoteStreak = (snap.getLong("currentStreak") ?: 0L).toInt()
+                        val remotePenalty = snap.getDouble("penaltyAmount") ?: 0.0
+                        val remoteTodaySaved = snap.getBoolean("todaySaved") ?: false
+
                         accountStatus = remoteStatus
                         strikes = remoteStrikes
+
                         val local = UserPrefs.getStats(context)
-                        if (local.status != remoteStatus || local.strikes != remoteStrikes) {
-                            UserPrefs.saveStats(context, local.copy(status = remoteStatus, strikes = remoteStrikes))
+                        val restoredTotal = maxOf(local.totalSaved, remoteTotal)
+                        val restoredStreak = maxOf(local.currentStreak, remoteStreak)
+                        val restoredTodayDone = local.isTodayCompleted || remoteTodaySaved
+
+                        if (local.status != remoteStatus || local.strikes != remoteStrikes ||
+                            restoredTotal != local.totalSaved || restoredStreak != local.currentStreak ||
+                            remotePenalty != local.penaltyAmount
+                        ) {
+                            UserPrefs.saveStats(
+                                context,
+                                local.copy(
+                                    totalSaved = restoredTotal,
+                                    currentStreak = restoredStreak,
+                                    isTodayCompleted = restoredTodayDone,
+                                    penaltyAmount = remotePenalty,
+                                    strikes = remoteStrikes,
+                                    status = remoteStatus
+                                ),
+                                markTodayDate = restoredTodayDone
+                            )
                         }
                         if (remoteStatus == "BANNED") {
                             NagScheduler.cancelNagging(context)

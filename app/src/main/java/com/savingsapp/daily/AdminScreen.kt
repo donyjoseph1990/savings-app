@@ -44,6 +44,9 @@ fun AdminScreen(onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("All") }
+    var showSimDialog by remember { mutableStateOf(false) }
+    var sampleSms by remember { mutableStateOf("Your Axis Bank A/c XX4375 credited with INR 150.00 via UPI. Avl Bal INR 5420.00") }
+    var simResult by remember { mutableStateOf("") }
 
     DisposableEffect(Unit) {
         val reg = db.collection("users").addSnapshotListener { snapshot, _ ->
@@ -160,9 +163,32 @@ fun AdminScreen(onBack: () -> Unit) {
                 }
             },
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().height(42.dp)
+            modifier = Modifier.fillMaxWidth().height(42.dp) }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showSimDialog = true }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f).height(38.dp)) { Text("Test Bank SMS", fontSize = 12.sp) }
+            OutlinedButton(onClick = { NagScheduler.showNagNotification(context); Toast.makeText(context, "Nag alert sent!", Toast.LENGTH_SHORT).show() }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f).height(38.dp)) { Text("Test Nag Alert", fontSize = 12.sp) }
+        }
+        if (showSimDialog) {
+            AlertDialog(
+                onDismissRequest = { showSimDialog = false; simResult = "" },
+                title = { Text("Simulate Bank Notification", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column {
+                        OutlinedTextField(value = sampleSms, onValueChange = { sampleSms = it }, label = { Text("Paste any Bank SMS") }, modifier = Modifier.fillMaxWidth())
+                        if (simResult.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(simResult, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                        }
+                    }
+                },
+                confirmButton = { Button(onClick = { simResult = BankNotificationListener.parseAndApply(context, sampleSms, isTest = true) }) { Text("Run Parser") } },
+                dismissButton = { TextButton(onClick = { showSimDialog = false; simResult = "" }) { Text("Close") } }
+            )
+        }
+        if (false) { Button(onClick = {})
         ) {
-            Text("Send Motivational Email to All Active Users", fontSize = 13.sp)
+            Text("Bulk Motivation Email", fontSize = 13.sp)
         }
 
         Spacer(modifier = Modifier.height(10.dp))
