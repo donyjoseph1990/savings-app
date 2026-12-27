@@ -42,15 +42,9 @@ class BankNotificationListener : NotificationListenerService() {
 
         fun parseAndApply(context: Context, fullMessage: String, isTest: Boolean): String {
             val lower = fullMessage.lowercase()
-
-            // Ignore OTPs & Promotional SMS
-            if (ignorePromoWords.any { lower.contains(it) }) {
-                return "Ignored: OTP or promotional message."
-            }
+            if (ignorePromoWords.any { lower.contains(it) }) return "Ignored: OTP or promotional message."
 
             val user = UserPrefs.getUser(context)
-
-            // Match user's account last 4 digits OR bank name keyword
             val hasLast4 = user.bankLast4.length == 4 && lower.contains(user.bankLast4)
             val bankTokens = user.bankName.lowercase()
                 .replace("(", " ").replace(")", " ")
@@ -62,23 +56,15 @@ class BankNotificationListener : NotificationListenerService() {
                 return "Ignored: Does not match ${user.bankName} or ••••${user.bankLast4}."
             }
 
-            // Strip "Available Balance" tail so we only extract the transaction amount
             val cleanedForAmount = lower
-                .substringBefore("avl bal")
-                .substringBefore("avail bal")
-                .substringBefore("available bal")
-                .substringBefore("avbl bal")
-                .substringBefore("bal:")
-                .substringBefore("balance:")
+                .substringBefore("avl bal").substringBefore("avail bal")
+                .substringBefore("available bal").substringBefore("avbl bal")
+                .substringBefore("bal:").substringBefore("balance:")
 
             val creditIdx = creditWords.mapNotNull { w -> lower.indexOf(w).takeIf { it >= 0 } }.minOrNull()
             val debitIdx = debitWords.mapNotNull { w -> lower.indexOf(w).takeIf { it >= 0 } }.minOrNull()
+            if (creditIdx == null && debitIdx == null) return "Ignored: No credit/debit keyword found."
 
-            if (creditIdx == null && debitIdx == null) {
-                return "Ignored: No credit/debit keyword found."
-            }
-
-            // Whichever keyword appears first determines transaction direction
             val isCredit = when {
                 creditIdx != null && debitIdx == null -> true
                 creditIdx == null && debitIdx != null -> false
@@ -93,21 +79,24 @@ class BankNotificationListener : NotificationListenerService() {
                 return "Ignored: Duplicate notification."
             }
 
-            processTransaction(context, user, amount, isCredit)
-            val typeStr = if (isCredit) "CREDIT (+${user.currency} ${formatAmt(amount)})" else "DEBIT (-${user.currency} ${formatAmt(amount)})"
-            return "Matched! Processed $typeStr"
+            return processTransaction(context, user, amount, isCredit)
         }
 
         private fun extractAmount(text: String): Double? {
-            val pattern1 = Regex("""(?:rs\.?|inr|₹|sar|aed|usd|qar|kwd|omr|bhd|gbp|eur|\$|£|€)\s*([0-9,]+(?:\.[0-9]{1,2})?)""")
-            val pattern2 = Regex("""([0-9,]+(?:\.[0-9]{1,2})?)\s*(?:rs\.?|inr|₹|sar|aed|usd|qar|kwd|omr|bhd|gbp|eur)""")
-            val match = pattern1.find(text) ?: pattern2.find(text) ?: return null
+            val p1 = Regex("""(?:rs\.?|inr|₹|sar|aed|usd|qar|kwd|omr|bhd|gbp|eur|\$|£|€)\s*([0-9,]+(?:\.[0-9]{1,2})?)""")
+            val p2 = Regex("""([0-9,]+(?:\.[0-9]{1,2})?)\s*(?:rs\.?|inr|₹|sar|aed|usd|qar|kwd|omr|bhd|gbp|eur)""")
+            val match = p1.find(text) ?: p2.find(text) ?: return null
             return match.groupValues[1].replace(",", "").toDoubleOrNull()
         }
 
-        private fun processTransaction(context: Context, user: UserProfile, amount: Double, isCredit: Boolean) {
+        private fun processTransaction(context: Context, user: UserProfile, amount: Double, isCredit: Boolean): String {
             val current = UserPrefs.getStats(context)
-            if (current.status == "BANNED") return
+            if (current.status == "BANNED") return "Ignored: Account is banned."
+
+            // FIX: Never penalize a debit before the user has started saving (totalSaved <= 0)
+            if (!isCredit && current.totalSaved <= 0.0) {
+                return "Ignored debit: Savings not started yet (Total Saved is 0)."
+            }
 
             val requiredToday = user.dailyTarget + current.penaltyAmount
 
@@ -125,7 +114,7 @@ class BankNotificationListener : NotificationListenerService() {
                     NagScheduler.showEventAlert(
                         context,
                         "Today's Target Saved!",
-                        "Awesome! ${user.currency} ${formatAmt(amount)} detected. Your streak is now $newStreak days. Reminders silenced until tomorrow.",
+                        "Awesome! ${user.currency} ${formatAmt(amount)} detected. Your streak is now $newStreak days.",
                         isWarning = false
                     )
                 }
@@ -136,10 +125,12 @@ class BankNotificationListener : NotificationListenerService() {
                     isTodayCompleted = completed,
                     currentStreak = newStreak,
                     penaltyAmount = newPenalty,
-                    lastEventText = "Deposit detected: +${user.currency} ${formatAmt(amount)}"
+                    lastEventText = "Deposit confirmed: +${user.currency} ${formatAmt(amount)}"
                 )
             } else {
-                val newPenalty = current.penaltyAmount + amount
+                // Cap withdrawal penalty to at most the user's saved balance
+                val effectiveWithdrawal = amount.coerceAtMost(current.totalSaved)
+                val newPenalty = current.penaltyAmount + effectiveWithdrawal
                 val newStrikes = current.strikes + 1
                 val newStatus = if (newStrikes >= 3) "BANNED" else current.status
 
@@ -148,14 +139,14 @@ class BankNotificationListener : NotificationListenerService() {
                     NagScheduler.showEventAlert(
                         context,
                         "Account Suspended (3/3 Strikes)",
-                        "Repeated withdrawals detected. Your account has been banned from the savings community.",
+                        "Repeated withdrawals detected. Your account has been suspended.",
                         isWarning = true
                     )
                 } else {
                     NagScheduler.showEventAlert(
                         context,
-                        "Withdrawal Warning! (Strike $newStrikes/3)",
-                        "You withdrew ${user.currency} ${formatAmt(amount)}. Added to your required savings target. 3 strikes will ban your account.",
+                        "Withdrawal Warning (Strike $newStrikes/3)",
+                        "Withdrawal of ${user.currency} ${formatAmt(effectiveWithdrawal)} added to your next target.",
                         isWarning = true
                     )
                     NagScheduler.scheduleNext(context)
@@ -165,7 +156,7 @@ class BankNotificationListener : NotificationListenerService() {
                     penaltyAmount = newPenalty,
                     strikes = newStrikes,
                     status = newStatus,
-                    lastEventText = "Withdrawal alert: -${user.currency} ${formatAmt(amount)} (Added to penalty)"
+                    lastEventText = "Withdrawal detected: -${user.currency} ${formatAmt(effectiveWithdrawal)}"
                 )
             }
 
@@ -188,6 +179,8 @@ class BankNotificationListener : NotificationListenerService() {
                         )
                     )
             }
+            return if (isCredit) "Matched CREDIT: +${user.currency} ${formatAmt(amount)}"
+            else "Matched DEBIT: -${user.currency} ${formatAmt(amount)}"
         }
 
         private fun formatAmt(value: Double): String =
