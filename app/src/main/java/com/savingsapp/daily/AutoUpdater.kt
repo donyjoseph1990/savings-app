@@ -1,14 +1,16 @@
 package com.savingsapp.daily
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Environment
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -51,36 +53,67 @@ object AutoUpdater {
         onProgress: (Int) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val conn = URL(apkUrl).openConnection() as HttpURLConnection
-            conn.instanceFollowRedirects = true
-            conn.connect()
-
-            val totalSize = conn.contentLength
-            val outFile = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "daily_savings_update.apk")
+            val outFile = File(
+                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                "daily_savings_update.apk"
+            )
             if (outFile.exists()) outFile.delete()
 
-            conn.inputStream.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val buffer = ByteArray(8192)
-                    var bytesRead: Int
-                    var downloaded = 0L
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        output.write(buffer, 0, bytesRead)
-                        downloaded += bytesRead
-                        if (totalSize > 0) onProgress(((downloaded * 100) / totalSize).toInt())
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val request = DownloadManager.Request(Uri.parse(apkUrl))
+                .setTitle("Daily Savings Update")
+                .setDescription("Downloading latest version...")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(
+                    context,
+                    Environment.DIRECTORY_DOWNLOADS,
+                    "daily_savings_update.apk"
+                )
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(true)
+
+            val downloadId = dm.enqueue(request)
+
+            while (true) {
+                val query = DownloadManager.Query().setFilterById(downloadId)
+                dm.query(query)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                        val downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                        val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+
+                        if (total > 0) {
+                            val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                            withContext(Dispatchers.Main) { onProgress(pct) }
+                        }
+
+                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                            withContext(Dispatchers.Main) {
+                                onProgress(100)
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    outFile
+                                )
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "application/vnd.android.package-archive")
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                }
+                                context.startActivity(intent)
+                            }
+                            return@withContext true
+                        } else if (status == DownloadManager.STATUS_FAILED) {
+                            return@withContext false
+                        }
+                    } else {
+                        return@withContext false
                     }
                 }
+                delay(500)
             }
-
-            withContext(Dispatchers.Main) {
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
-                }
-                context.startActivity(intent)
-            }
-            true
-        } catch (e: Exception) { false }
+            false
+        } catch (e: Exception) {
+            false
+        }
     }
 }
