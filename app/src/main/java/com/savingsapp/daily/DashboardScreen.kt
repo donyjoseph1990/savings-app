@@ -47,7 +47,7 @@ import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Locale
 
-private const val ADMIN_SECRET_PIN = "2026"
+private val ADMIN_SECRET_PIN get() = BuildConfig.ADMIN_PIN
 
 private val DAILY_QUOTES = listOf(
     "Do not save what is left after spending; spend what is left after saving.",
@@ -254,7 +254,7 @@ fun DashboardScreen(
                     if (pinError) { Spacer(modifier = Modifier.height(6.dp)); Text("Incorrect PIN.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                 }
             },
-            confirmButton = { Button(onClick = { if (adminPinInput == ADMIN_SECRET_PIN) { showPinDialog = false; adminPinInput = ""; onOpenAdmin() } else pinError = true }) { Text("Unlock") } },
+            confirmButton = { Button(onClick = { if (ADMIN_SECRET_PIN.isNotEmpty() && adminPinInput == ADMIN_SECRET_PIN) { showPinDialog = false; adminPinInput = ""; onOpenAdmin() } else pinError = true }) { Text("Unlock") } },
             dismissButton = { TextButton(onClick = { showPinDialog = false; adminPinInput = ""; pinError = false }) { Text("Cancel") } }
         )
     }

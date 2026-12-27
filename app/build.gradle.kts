@@ -14,6 +14,7 @@ android {
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "1"}"
+        buildConfigField("String", "ADMIN_PIN", "\"${System.getenv("ADMIN_PIN")?.trim() ?: ""}\"")
     }
 
     signingConfigs {
