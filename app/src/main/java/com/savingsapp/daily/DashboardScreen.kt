@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -58,22 +60,18 @@ private val DAILY_QUOTES = listOf(
     "365 small steps will take you further than you ever imagined."
 )
 
-private fun formatMoney(amount: Double): String {
-    return NumberFormat.getIntegerInstance(Locale("en", "IN")).format(amount.toInt())
-}
+private fun formatMoney(amount: Double): String =
+    NumberFormat.getIntegerInstance(Locale("en", "IN")).format(amount.toInt())
 
-private fun formatName(raw: String): String {
-    return raw.trim().split(" ").filter { it.isNotBlank() }
+private fun formatName(raw: String): String =
+    raw.trim().split(" ").filter { it.isNotBlank() }
         .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
-}
 
-private fun greetingByTime(): String {
-    return when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-        in 5..11 -> "Good Morning"
-        in 12..16 -> "Good Afternoon"
-        in 17..20 -> "Good Evening"
-        else -> "Welcome Back"
-    }
+private fun greetingByTime(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+    in 5..11 -> "Good Morning"
+    in 12..16 -> "Good Afternoon"
+    in 17..20 -> "Good Evening"
+    else -> "Welcome Back"
 }
 
 @Composable
@@ -96,9 +94,26 @@ fun DashboardScreen(
     var adminPinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
 
-    // Change Plan Dialog State
     var showPlanDialog by remember { mutableStateOf(false) }
     var selectedNewAmount by remember { mutableStateOf(user.dailyTarget.toInt()) }
+
+    // Change Bank Account Dialog State
+    var showBankDialog by remember { mutableStateOf(false) }
+    var newBankName by remember { mutableStateOf(user.bankName) }
+    var newBankLast4 by remember { mutableStateOf(user.bankLast4) }
+
+    // Receipt Verification State
+    var verifyingReceipt by remember { mutableStateOf(false) }
+    val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            verifyingReceipt = true
+            ReceiptVerifier.verifyAndApply(context, uri) { success, msg ->
+                verifyingReceipt = false
+                if (success) stats = UserPrefs.getStats(context)
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     val dayOfYear = remember { Calendar.getInstance().get(Calendar.DAY_OF_YEAR) }
     val todayQuote = DAILY_QUOTES[dayOfYear % DAILY_QUOTES.size]
@@ -131,6 +146,51 @@ fun DashboardScreen(
         }
     }
 
+    if (showBankDialog) {
+        AlertDialog(
+            onDismissRequest = { showBankDialog = false },
+            title = { Text("Change Bank Account", fontWeight = FontWeight.Bold, color = EmeraldDark) },
+            text = {
+                Column {
+                    Text("Update the savings account you want this app to track.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = newBankName,
+                        onValueChange = { newBankName = it },
+                        label = { Text("Bank Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = newBankLast4,
+                        onValueChange = { if (it.length <= 4) newBankLast4 = it.filter { c -> c.isDigit() } },
+                        label = { Text("Account Last 4 Digits") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = newBankName.isNotBlank() && newBankLast4.length == 4,
+                    onClick = {
+                        UserPrefs.updateBankAccount(context, newBankName.trim(), newBankLast4)
+                        user = UserPrefs.getUser(context)
+                        if (user.phone.isNotEmpty()) {
+                            FirebaseFirestore.getInstance().collection("users").document(user.phone)
+                                .update(mapOf("bankName" to newBankName.trim(), "bankLast4" to newBankLast4))
+                        }
+                        showBankDialog = false
+                        Toast.makeText(context, "Bank account updated to •••• $newBankLast4", Toast.LENGTH_SHORT).show()
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showBankDialog = false }) { Text("Cancel") } }
+        )
+    }
+
     if (showPlanDialog) {
         val currentAmt = user.dailyTarget.toInt()
         val cooldownDays = UserPrefs.daysUntilDowngradeAllowed(context)
@@ -142,55 +202,23 @@ fun DashboardScreen(
             title = { Text("Change Daily Plan", fontWeight = FontWeight.Bold, color = EmeraldDark) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        text = "Upgrade anytime. Downgrade is allowed once every 30 days to protect your discipline.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 16.sp
-                    )
+                    Text("Upgrade anytime. Downgrade is allowed once every 30 days to protect your discipline.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     presetAmounts.forEach { amt ->
                         val selected = selectedNewAmount == amt
                         val locked = amt < currentAmt && cooldownDays > 0
                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(enabled = !locked) { selectedNewAmount = amt },
-                            color = when {
-                                selected -> EmeraldPrimary
-                                locked -> Color(0xFFEEEEEE)
-                                else -> MintContainer.copy(alpha = 0.55f)
-                            }
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = !locked) { selectedNewAmount = amt },
+                            color = when { selected -> EmeraldPrimary; locked -> Color(0xFFEEEEEE); else -> MintContainer.copy(alpha = 0.55f) }
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column {
-                                    Text(
-                                        text = "${user.currency} $amt / day",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = if (selected) Color.White else if (locked) Color.Gray else EmeraldDark
-                                    )
-                                    Text(
-                                        text = "${user.currency} ${formatMoney(amt * 365.0)} / year",
-                                        fontSize = 11.sp,
-                                        color = if (selected) Color(0xFFA7F3D0) else Color.Gray
-                                    )
+                                    Text("${user.currency} $amt / day", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = if (selected) Color.White else if (locked) Color.Gray else EmeraldDark)
+                                    Text("${user.currency} ${formatMoney(amt * 365.0)} / year", fontSize = 11.sp, color = if (selected) Color(0xFFA7F3D0) else Color.Gray)
                                 }
                                 Text(
-                                    text = when {
-                                        amt == currentAmt -> "Current"
-                                        amt > currentAmt -> "Upgrade"
-                                        locked -> "Locked (${cooldownDays}d)"
-                                        else -> "Downgrade"
-                                    },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = when { amt == currentAmt -> "Current"; amt > currentAmt -> "Upgrade"; locked -> "Locked (${cooldownDays}d)"; else -> "Downgrade" },
+                                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                                     color = if (selected) Color(0xFFF4C430) else if (locked) Color.Gray else EmeraldPrimary
                                 )
                             }
@@ -199,24 +227,19 @@ fun DashboardScreen(
                 }
             },
             confirmButton = {
-                Button(
-                    enabled = canSave,
-                    onClick = {
-                        UserPrefs.updateDailyTarget(context, selectedNewAmount.toDouble(), isDowngrade)
-                        user = UserPrefs.getUser(context)
-                        if (user.phone.isNotEmpty()) {
-                            val map = mutableMapOf<String, Any>("dailyTarget" to selectedNewAmount.toDouble())
-                            if (isDowngrade) map["lastDowngradeAt"] = System.currentTimeMillis()
-                            FirebaseFirestore.getInstance().collection("users").document(user.phone).update(map)
-                        }
-                        showPlanDialog = false
-                        Toast.makeText(context, "Daily plan updated to ${user.currency} $selectedNewAmount!", Toast.LENGTH_SHORT).show()
+                Button(enabled = canSave, onClick = {
+                    UserPrefs.updateDailyTarget(context, selectedNewAmount.toDouble(), isDowngrade)
+                    user = UserPrefs.getUser(context)
+                    if (user.phone.isNotEmpty()) {
+                        val map = mutableMapOf<String, Any>("dailyTarget" to selectedNewAmount.toDouble())
+                        if (isDowngrade) map["lastDowngradeAt"] = System.currentTimeMillis()
+                        FirebaseFirestore.getInstance().collection("users").document(user.phone).update(map)
                     }
-                ) { Text("Save Plan") }
+                    showPlanDialog = false
+                    Toast.makeText(context, "Daily plan updated to ${user.currency} $selectedNewAmount!", Toast.LENGTH_SHORT).show()
+                }) { Text("Save Plan") }
             },
-            dismissButton = {
-                TextButton(onClick = { showPlanDialog = false }) { Text("Cancel") }
-            }
+            dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -232,25 +255,13 @@ fun DashboardScreen(
                         label = { Text("Enter Secret PIN") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
-                    if (pinError) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text("Incorrect PIN.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                    }
+                    if (pinError) { Spacer(modifier = Modifier.height(6.dp)); Text("Incorrect PIN.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                 }
             },
-            confirmButton = {
-                Button(onClick = {
-                    if (adminPinInput == ADMIN_SECRET_PIN) {
-                        showPinDialog = false; adminPinInput = ""; onOpenAdmin()
-                    } else pinError = true
-                }) { Text("Unlock") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPinDialog = false; adminPinInput = ""; pinError = false }) { Text("Cancel") }
-            }
+            confirmButton = { Button(onClick = { if (adminPinInput == ADMIN_SECRET_PIN) { showPinDialog = false; adminPinInput = ""; onOpenAdmin() } else pinError = true }) { Text("Unlock") } },
+            dismissButton = { TextButton(onClick = { showPinDialog = false; adminPinInput = ""; pinError = false }) { Text("Cancel") } }
         )
     }
     val topSpacer by animateDpAsState(if (introPhase) 200.dp else 6.dp, tween(700, easing = FastOutSlowInEasing), label = "top")
@@ -268,10 +279,7 @@ fun DashboardScreen(
     val animProgress by animateFloatAsState(rawProgress, tween(900, easing = FastOutSlowInEasing), label = "prog")
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(topSpacer))
@@ -285,16 +293,8 @@ fun DashboardScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text("Building wealth, one disciplined day at a time", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     AnimatedVaultLogo(size = logoSize)
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -302,96 +302,48 @@ fun DashboardScreen(
                         Text(displayName, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = EmeraldDark)
                     }
                     Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(MintContainer.copy(alpha = 0.6f))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
+                        modifier = Modifier.size(36.dp).clip(CircleShape).background(MintContainer.copy(alpha = 0.6f))
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                 val now = System.currentTimeMillis()
                                 if (now - lastTapTime > 2500L) secretTapCount = 1 else secretTapCount++
                                 lastTapTime = now
-                                if (secretTapCount >= 5) {
-                                    secretTapCount = 0
-                                    showPinDialog = true
-                                }
+                                if (secretTapCount >= 5) { secretTapCount = 0; showPinDialog = true }
                             },
                         contentAlignment = Alignment.Center
-                    ) {
-                        Text("✦", fontSize = 16.sp, color = EmeraldPrimary.copy(alpha = 0.55f))
-                    }
+                    ) { Text("✦", fontSize = 16.sp, color = EmeraldPrimary.copy(alpha = 0.55f)) }
                 }
             }
         }
 
-        AnimatedVisibility(
-            visible = !introPhase,
-            enter = fadeIn(tween(550)) + slideInVertically(tween(550)) { it / 5 }
-        ) {
+        AnimatedVisibility(visible = !introPhase, enter = fadeIn(tween(550)) + slideInVertically(tween(550)) { it / 5 }) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Spacer(modifier = Modifier.height(14.dp))
 
                 if (!permsHealthy) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFFFFEBEE)
-                    ) {
+                    Surface(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = RoundedCornerShape(18.dp), color = Color(0xFFFFEBEE)) {
                         Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Auto-Sync Paused", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFB71C1C))
                                 Text("Re-enable Notification Access to auto-detect deposits.", fontSize = 11.sp, color = Color(0xFF7F0000))
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                            ) { Text("Fix", fontSize = 12.sp) }
+                            Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Fix", fontSize = 12.sp) }
                         }
                     }
                 }
 
-                // Hero Card
+                // Hero Card with Verify Receipt Fallback
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(
-                            Brush.linearGradient(
-                                if (stats.isTodayCompleted) listOf(Color(0xFF0B6E4F), Color(0xFF064E3B))
-                                else listOf(Color(0xFF063829), Color(0xFF0A5C43))
-                            )
-                        )
-                        .padding(22.dp)
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(
+                        Brush.linearGradient(if (stats.isTodayCompleted) listOf(Color(0xFF0B6E4F), Color(0xFF064E3B)) else listOf(Color(0xFF063829), Color(0xFF0A5C43)))
+                    ).padding(22.dp)
                 ) {
                     Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = if (stats.isTodayCompleted) Color(0xFF34D399).copy(alpha = 0.25f) else Color(0xFFF4C430).copy(alpha = 0.22f)
-                            ) {
-                                Text(
-                                    text = if (stats.isTodayCompleted) "✓ SAVED TODAY" else "TODAY'S TARGET",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (stats.isTodayCompleted) Color(0xFFA7F3D0) else Color(0xFFF4C430),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Surface(shape = RoundedCornerShape(50), color = if (stats.isTodayCompleted) Color(0xFF34D399).copy(alpha = 0.25f) else Color(0xFFF4C430).copy(alpha = 0.22f)) {
+                                Text(if (stats.isTodayCompleted) "✓ SAVED TODAY" else "TODAY'S TARGET", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (stats.isTodayCompleted) Color(0xFFA7F3D0) else Color(0xFFF4C430), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                             }
-                            Text(
-                                text = "Plan: ${user.currency} ${formatMoney(user.dailyTarget)}/day",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFA7F3D0)
-                            )
+                            Text("Plan: ${user.currency} ${formatMoney(user.dailyTarget)}/day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFA7F3D0))
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -402,14 +354,23 @@ fun DashboardScreen(
                         } else if (stats.isTodayCompleted) {
                             Text("Great job! Today's deposit is locked into your savings.", fontSize = 12.sp, color = Color(0xFFA7F3D0))
                         } else {
-                            Text("Deposit to your savings account to keep your streak alive.", fontSize = 12.sp, color = Color(0xFFD1FAE5))
+                            Text("Bank SMS missed? Upload your payment screenshot to verify instantly.", fontSize = 12.sp, color = Color(0xFFD1FAE5))
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                enabled = !verifyingReceipt,
+                                onClick = { receiptPicker.launch("image/*") },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF4C430), contentColor = EmeraldDark),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(if (verifyingReceipt) "Verifying Receipt..." else "Verify Payment Screenshot", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Metrics Row
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -431,7 +392,6 @@ fun DashboardScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 365-Day Wealth Plan Card with Change Plan button
                 Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -439,47 +399,24 @@ fun DashboardScreen(
                                 Text("365-Day Wealth Goal", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
                                 Text("${user.currency} ${formatMoney(user.dailyTarget)} daily plan", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(
-                                onClick = {
-                                    selectedNewAmount = user.dailyTarget.toInt()
-                                    showPlanDialog = true
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
+                            TextButton(onClick = { selectedNewAmount = user.dailyTarget.toInt(); showPlanDialog = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                                 Text("Change Plan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
                             }
                         }
-
                         Spacer(modifier = Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            progress = { animProgress },
-                            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)),
-                            color = EmeraldPrimary,
-                            trackColor = MintContainer
-                        )
+                        LinearProgressIndicator(progress = { animProgress }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)), color = EmeraldPrimary, trackColor = MintContainer)
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("${(animProgress * 100).toInt()}% Achieved", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
                             Text("${user.currency} ${formatMoney(yearlyGoal)} Goal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldDark)
                         }
-
                         Spacer(modifier = Modifier.height(14.dp))
                         HorizontalDivider(color = MintContainer)
                         Spacer(modifier = Modifier.height(12.dp))
-
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text("Days Completed", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("$daysPaid days", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Days Left", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("$daysLeft days", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("Remaining Goal", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${user.currency} ${formatMoney(remainingGoal)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
-                            }
+                            Column { Text("Days Completed", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("$daysPaid days", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldDark) }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("Days Left", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("$daysLeft days", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldDark) }
+                            Column(horizontalAlignment = Alignment.End) { Text("Remaining Goal", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("${user.currency} ${formatMoney(remainingGoal)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary) }
                         }
                     }
                 }
@@ -496,21 +433,23 @@ fun DashboardScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                // Linked Account Chip + Change Bank Button
                 Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("🔒 Auto-Sync Linked (•••• ${user.bankLast4})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = EmeraldDark)
-                        Text(if (permsHealthy) "Active" else "Paused", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (permsHealthy) EmeraldPrimary else Color(0xFFB71C1C))
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("🔒 Linked Account (•••• ${user.bankLast4})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = EmeraldDark)
+                            Text(if (permsHealthy) "${user.bankName} • Auto-Sync Active" else "Auto-Sync Paused", fontSize = 11.sp, color = if (permsHealthy) EmeraldPrimary else Color(0xFFB71C1C))
+                        }
+                        TextButton(onClick = { newBankName = user.bankName; newBankLast4 = user.bankLast4; showBankDialog = true }) {
+                            Text("Change", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = onCheckUpdate, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(46.dp)) {
-                        Text("Check Updates", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    OutlinedButton(onClick = onLogout, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(46.dp)) {
-                        Text("Sign Out", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    Button(onClick = onCheckUpdate, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(46.dp)) { Text("Check Updates", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                    OutlinedButton(onClick = onLogout, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(46.dp)) { Text("Sign Out", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))

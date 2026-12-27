@@ -45,6 +45,13 @@ object UserPrefs {
             .apply()
     }
 
+    fun updateBankAccount(context: Context, bankName: String, bankLast4: String) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putString("bank_name", bankName)
+            .putString("bank_last4", bankLast4)
+            .apply()
+    }
+
     fun updateDailyTarget(context: Context, newTarget: Double, isDowngrade: Boolean) {
         val edit = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putFloat("daily_target", newTarget.toFloat())
