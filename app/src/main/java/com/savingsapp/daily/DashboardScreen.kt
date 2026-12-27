@@ -9,9 +9,12 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,16 +23,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
+private const val ADMIN_SECRET_PIN = "2026"
+
 @Composable
-fun DashboardScreen(onLogout: () -> Unit, onCheckUpdate: () -> Unit) {
+fun DashboardScreen(
+    onLogout: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onOpenAdmin: () -> Unit
+) {
     val context = LocalContext.current
     val user = remember { UserPrefs.getUser(context) }
     var stats by remember { mutableStateOf(UserPrefs.getStats(context)) }
     var introPhase by remember { mutableStateOf(true) }
+
+    // Secret icon 5-tap counter & PIN dialog state
+    var secretTapCount by remember { mutableStateOf(0) }
+    var lastTapTime by remember { mutableStateOf(0L) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var adminPinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         delay(1600)
@@ -43,6 +61,57 @@ fun DashboardScreen(onLogout: () -> Unit, onCheckUpdate: () -> Unit) {
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    if (showPinDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showPinDialog = false
+                adminPinInput = ""
+                pinError = false
+            },
+            title = { Text("Admin Access", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = adminPinInput,
+                        onValueChange = {
+                            if (it.length <= 6) {
+                                adminPinInput = it.filter { c -> c.isDigit() }
+                                pinError = false
+                            }
+                        },
+                        label = { Text("Enter Secret PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (pinError) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Incorrect PIN.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (adminPinInput == ADMIN_SECRET_PIN) {
+                        showPinDialog = false
+                        adminPinInput = ""
+                        onOpenAdmin()
+                    } else {
+                        pinError = true
+                    }
+                }) { Text("Unlock") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showPinDialog = false
+                    adminPinInput = ""
+                    pinError = false
+                }) { Text("Cancel") }
+            }
+        )
     }
 
     val topSpacer by animateDpAsState(
@@ -87,6 +156,26 @@ fun DashboardScreen(onLogout: () -> Unit, onCheckUpdate: () -> Unit) {
                         fontWeight = FontWeight.SemiBold,
                         color = if (stats.isTodayCompleted) EmeraldPrimary else Color(0xFFD84315)
                     )
+                }
+                // Discreet Secret Admin Icon (Tap 5 times to unlock)
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastTapTime > 2500L) secretTapCount = 1 else secretTapCount++
+                            lastTapTime = now
+                            if (secretTapCount >= 5) {
+                                secretTapCount = 0
+                                showPinDialog = true
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("✦", fontSize = 18.sp, color = EmeraldPrimary.copy(alpha = 0.35f))
                 }
             }
         }

@@ -36,6 +36,7 @@ fun AppRoot() {
     var allPermsGranted by remember { mutableStateOf(PermissionChecker.checkAll(context).allGranted) }
     var accountStatus by remember { mutableStateOf(UserPrefs.getStats(context).status) }
     var strikes by remember { mutableStateOf(UserPrefs.getStats(context).strikes) }
+    var showAdminPanel by remember { mutableStateOf(false) }
 
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var isDownloading by remember { mutableStateOf(false) }
@@ -43,7 +44,6 @@ fun AppRoot() {
 
     LaunchedEffect(Unit) { updateInfo = AutoUpdater.checkForUpdate() }
 
-    // Real-time Firestore listener for Ban Status & Remote Sync
     DisposableEffect(isLoggedIn) {
         val phone = if (isLoggedIn) UserPrefs.getUser(context).phone else ""
         val reg = if (phone.isNotEmpty()) {
@@ -69,7 +69,6 @@ fun AppRoot() {
         onDispose { reg?.remove() }
     }
 
-    // Start Nagging Engine once logged in & all permissions granted
     LaunchedEffect(isLoggedIn, allPermsGranted, accountStatus) {
         if (isLoggedIn && allPermsGranted && accountStatus != "BANNED") {
             NagScheduler.scheduleNext(context)
@@ -113,6 +112,7 @@ fun AppRoot() {
             allPermsGranted = PermissionChecker.checkAll(context).allGranted
             accountStatus = UserPrefs.getStats(context).status
         })
+        showAdminPanel -> AdminScreen(onBack = { showAdminPanel = false })
         accountStatus == "BANNED" -> BannedScreen(
             userName = UserPrefs.getUser(context).name,
             strikes = strikes,
@@ -135,7 +135,8 @@ fun AppRoot() {
                     if (info != null) updateInfo = info
                     else Toast.makeText(context, "You are on the latest version (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_SHORT).show()
                 }
-            }
+            },
+            onOpenAdmin = { showAdminPanel = true }
         )
     }
 }
