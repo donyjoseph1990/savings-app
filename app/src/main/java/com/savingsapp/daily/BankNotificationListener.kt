@@ -52,7 +52,7 @@ class BankNotificationListener : NotificationListenerService() {
                 .filter { it.length >= 3 && it !in ignoreBankWords }
             val hasBankMatch = bankTokens.any { lower.contains(it) }
 
-            if (!hasLast4 && !hasBankMatch) {
+            if (!hasLast4) {
                 return "Ignored: Does not match ${user.bankName} or ••••${user.bankLast4}."
             }
 

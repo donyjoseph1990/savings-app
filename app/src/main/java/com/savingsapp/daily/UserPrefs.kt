@@ -28,6 +28,7 @@ data class SavingsStats(
 
 object UserPrefs {
     const val PREF_NAME = "daily_savings_prefs"
+    private const val THIRTY_DAYS_MS = 30L * 24 * 60 * 60 * 1000L
 
     fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
@@ -42,6 +43,25 @@ object UserPrefs {
             .putString("bank_name", user.bankName)
             .putString("bank_last4", user.bankLast4)
             .apply()
+    }
+
+    fun updateDailyTarget(context: Context, newTarget: Double, isDowngrade: Boolean) {
+        val edit = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("daily_target", newTarget.toFloat())
+        if (isDowngrade) {
+            edit.putLong("last_downgrade_time", System.currentTimeMillis())
+        }
+        edit.apply()
+    }
+
+    fun daysUntilDowngradeAllowed(context: Context): Int {
+        val last = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getLong("last_downgrade_time", 0L)
+        if (last == 0L) return 0
+        val elapsed = System.currentTimeMillis() - last
+        if (elapsed >= THIRTY_DAYS_MS) return 0
+        val remainingMs = THIRTY_DAYS_MS - elapsed
+        return ((remainingMs + 86_399_999L) / 86_400_000L).toInt()
     }
 
     fun isLoggedIn(context: Context): Boolean =
