@@ -82,6 +82,8 @@ fun AuthScreen(onSuccess: () -> Unit) {
 
     var currency by remember { mutableStateOf("INR") }
     var dailyTarget by remember { mutableStateOf("20") }
+    var isCustomAmount by remember { mutableStateOf(false) }
+    var customAmountText by remember { mutableStateOf("") }
     var amountMenuOpen by remember { mutableStateOf(false) }
 
     var selectedIndianBank by remember { mutableStateOf(INDIAN_BANKS[0]) }
@@ -97,16 +99,13 @@ fun AuthScreen(onSuccess: () -> Unit) {
     val presetAmounts = if (currency == "INR") listOf(20, 30, 50, 80, 100, 150) else listOf(5, 10, 20, 50, 100)
 
     LaunchedEffect(currency) {
-        if (dailyTarget.toIntOrNull() !in presetAmounts) {
+        if (!isCustomAmount && dailyTarget.toIntOrNull() !in presetAmounts) {
             dailyTarget = presetAmounts.first().toString()
         }
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(8.dp))
@@ -115,254 +114,162 @@ fun AuthScreen(onSuccess: () -> Unit) {
         Text("Daily Savings", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
         Text(
             text = if (isReturningUser) "Welcome back! Sign in to continue" else "Start Your 365-Day Savings Discipline",
-            fontSize = 14.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(20.dp))
 
         if (!isReturningUser) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Full Name") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // Country Code + Mobile Number
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            ExposedDropdownMenuBox(
-                expanded = countryMenuOpen,
-                onExpandedChange = { countryMenuOpen = !countryMenuOpen },
-                modifier = Modifier.width(126.dp)
-            ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            ExposedDropdownMenuBox(expanded = countryMenuOpen, onExpandedChange = { countryMenuOpen = !countryMenuOpen }, modifier = Modifier.width(126.dp)) {
                 OutlinedTextField(
-                    value = "${selectedCountry.flag} ${selectedCountry.code}",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Code") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = countryMenuOpen) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.menuAnchor()
+                    value = "${selectedCountry.flag} ${selectedCountry.code}", onValueChange = {}, readOnly = true,
+                    label = { Text("Code") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = countryMenuOpen) },
+                    singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.menuAnchor()
                 )
-                ExposedDropdownMenu(
-                    expanded = countryMenuOpen,
-                    onDismissRequest = { countryMenuOpen = false }
-                ) {
+                ExposedDropdownMenu(expanded = countryMenuOpen, onDismissRequest = { countryMenuOpen = false }) {
                     COUNTRIES.forEach { c ->
-                        DropdownMenuItem(
-                            text = { Text("${c.flag} ${c.name} (${c.code})") },
-                            onClick = {
-                                selectedCountry = c
-                                countryMenuOpen = false
-                            }
-                        )
+                        DropdownMenuItem(text = { Text("${c.flag} ${c.name} (${c.code})") }, onClick = { selectedCountry = c; countryMenuOpen = false })
                     }
                 }
             }
-
             OutlinedTextField(
-                value = phone,
-                onValueChange = { if (it.length <= 12) phone = it.filter { c -> c.isDigit() } },
-                label = { Text("Mobile Number") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f)
+                value = phone, onValueChange = { if (it.length <= 12) phone = it.filter { c -> c.isDigit() } },
+                label = { Text("Mobile Number") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)
             )
         }
-        Text(
-            text = "Enter the mobile number registered with your bank account.",
-            fontSize = 11.sp,
-            color = EmeraldPrimary,
-            modifier = Modifier.align(Alignment.Start).padding(top = 4.dp, start = 4.dp)
-        )
+        Text("Enter the mobile number registered with your bank account.", fontSize = 11.sp, color = EmeraldPrimary, modifier = Modifier.align(Alignment.Start).padding(top = 4.dp, start = 4.dp))
         Spacer(modifier = Modifier.height(12.dp))
 
         if (!isReturningUser) {
             OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Email Address") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                value = email, onValueChange = { email = it }, label = { Text("Email Address") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // 4-Digit PIN with Show/Hide Toggle
         OutlinedTextField(
-            value = pin,
-            onValueChange = { if (it.length <= 4) pin = it.filter { c -> c.isDigit() } },
+            value = pin, onValueChange = { if (it.length <= 4) pin = it.filter { c -> c.isDigit() } },
             label = { Text("4-Digit PIN") },
             visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            trailingIcon = {
-                TextButton(onClick = { pinVisible = !pinVisible }) {
-                    Text(if (pinVisible) "HIDE" else "SHOW", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
+            trailingIcon = { TextButton(onClick = { pinVisible = !pinVisible }) { Text(if (pinVisible) "HIDE" else "SHOW", fontSize = 12.sp, fontWeight = FontWeight.Bold) } },
+            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
         )
-
         if (!isReturningUser) {
             Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "Select Your Currency",
-                fontWeight = FontWeight.SemiBold,
-                color = EmeraldDark,
-                modifier = Modifier.align(Alignment.Start)
-            )
+            Text("Select Your Currency", fontWeight = FontWeight.SemiBold, color = EmeraldDark, modifier = Modifier.align(Alignment.Start))
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Horizontal Scrollable Currencies without cut-off
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(end = 12.dp)
-            ) {
+            LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 12.dp)) {
                 items(CURRENCIES) { cur ->
-                    FilterChip(
-                        selected = currency == cur,
-                        onClick = { currency = cur },
-                        label = { Text(cur, fontWeight = FontWeight.SemiBold) }
-                    )
+                    FilterChip(selected = currency == cur, onClick = { currency = cur }, label = { Text(cur, fontWeight = FontWeight.SemiBold) })
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Preset Daily Savings Target Dropdown with 365-day Projection
-            val yearlyTotal = (dailyTarget.toIntOrNull() ?: 20) * 365
-            ExposedDropdownMenuBox(
-                expanded = amountMenuOpen,
-                onExpandedChange = { amountMenuOpen = !amountMenuOpen },
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            val activeAmt = if (isCustomAmount) (customAmountText.toIntOrNull() ?: 0) else (dailyTarget.toIntOrNull() ?: 20)
+            val displayPlanText = if (isCustomAmount) {
+                if (activeAmt >= 100) "Custom: $currency $activeAmt / day → $currency ${activeAmt * 365} / yr"
+                else "Custom Amount (Min $currency 100)"
+            } else {
+                "$currency $activeAmt / day → $currency ${activeAmt * 365} / year"
+            }
+
+            ExposedDropdownMenuBox(expanded = amountMenuOpen, onExpandedChange = { amountMenuOpen = !amountMenuOpen }, modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
-                    value = "$currency $dailyTarget / day  →  $currency $yearlyTotal / year",
-                    onValueChange = {},
-                    readOnly = true,
+                    value = displayPlanText, onValueChange = {}, readOnly = true,
                     label = { Text("Daily Savings Target ($currency)") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = amountMenuOpen) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                    singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.menuAnchor().fillMaxWidth()
                 )
-                ExposedDropdownMenu(
-                    expanded = amountMenuOpen,
-                    onDismissRequest = { amountMenuOpen = false }
-                ) {
+                ExposedDropdownMenu(expanded = amountMenuOpen, onDismissRequest = { amountMenuOpen = false }) {
                     presetAmounts.forEach { amt ->
-                        val yr = amt * 365
                         DropdownMenuItem(
-                            text = { Text("$currency $amt / day   ($currency $yr in 1 year)", fontWeight = FontWeight.Medium) },
-                            onClick = {
-                                dailyTarget = amt.toString()
-                                amountMenuOpen = false
-                            }
+                            text = { Text("$currency $amt / day   ($currency ${amt * 365} in 1 year)", fontWeight = FontWeight.Medium) },
+                            onClick = { isCustomAmount = false; dailyTarget = amt.toString(); amountMenuOpen = false }
                         )
                     }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Custom Amount (Min $currency 100 / day)", fontWeight = FontWeight.Bold, color = EmeraldPrimary) },
+                        onClick = { isCustomAmount = true; amountMenuOpen = false }
+                    )
+                }
+            }
+
+            if (isCustomAmount) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val customVal = customAmountText.toIntOrNull()
+                val customTooLow = customAmountText.isNotEmpty() && (customVal == null || customVal < 100)
+                OutlinedTextField(
+                    value = customAmountText,
+                    onValueChange = { if (it.length <= 6) customAmountText = it.filter { c -> c.isDigit() } },
+                    label = { Text("Enter Custom Daily Amount ($currency)") },
+                    placeholder = { Text("e.g. 125, 200, 500") },
+                    isError = customTooLow,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
+                )
+                if (customTooLow) {
+                    Text(
+                        text = "Minimum custom amount is 100. Starting with at least 100/day truly helps your wealth grow meaningfully!",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.error, lineHeight = 15.sp,
+                        modifier = Modifier.align(Alignment.Start).padding(top = 4.dp, start = 4.dp)
+                    )
+                } else if (customVal != null && customVal >= 100) {
+                    Text(
+                        text = "365-Day Wealth Projection: $currency ${customVal * 365} / year",
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary,
+                        modifier = Modifier.align(Alignment.Start).padding(top = 4.dp, start = 4.dp)
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Bank Selection Dropdown
             if (isIndianFlow) {
-                ExposedDropdownMenuBox(
-                    expanded = bankMenuOpen,
-                    onExpandedChange = { bankMenuOpen = !bankMenuOpen },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                ExposedDropdownMenuBox(expanded = bankMenuOpen, onExpandedChange = { bankMenuOpen = !bankMenuOpen }, modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
-                        value = selectedIndianBank.name,
-                        onValueChange = {},
-                        readOnly = true,
+                        value = selectedIndianBank.name, onValueChange = {}, readOnly = true,
                         label = { Text("Select Indian Savings Bank") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = bankMenuOpen) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.menuAnchor().fillMaxWidth()
                     )
-                    ExposedDropdownMenu(
-                        expanded = bankMenuOpen,
-                        onDismissRequest = { bankMenuOpen = false }
-                    ) {
+                    ExposedDropdownMenu(expanded = bankMenuOpen, onDismissRequest = { bankMenuOpen = false }) {
                         INDIAN_BANKS.forEach { bank ->
-                            DropdownMenuItem(
-                                text = { Text(bank.name) },
-                                onClick = {
-                                    selectedIndianBank = bank
-                                    bankMenuOpen = false
-                                }
-                            )
+                            DropdownMenuItem(text = { Text(bank.name) }, onClick = { selectedIndianBank = bank; bankMenuOpen = false })
                         }
                     }
                 }
-
                 if (selectedIndianBank.ifscPrefix.isEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = customBankName,
-                        onValueChange = { customBankName = it },
-                        label = { Text("Enter Indian Bank Name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    OutlinedTextField(value = customBankName, onValueChange = { customBankName = it }, label = { Text("Enter Indian Bank Name") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
                 }
-
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
-                    value = ifscCode,
-                    onValueChange = { if (it.length <= 11) ifscCode = it.uppercase().filter { c -> c.isLetterOrDigit() } },
+                    value = ifscCode, onValueChange = { if (it.length <= 11) ifscCode = it.uppercase().filter { c -> c.isLetterOrDigit() } },
                     label = { Text("Bank IFSC Code (e.g. ${selectedIndianBank.ifscPrefix.ifEmpty { "SBIN" }}0001234)") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
                 )
             } else {
-                ExposedDropdownMenuBox(
-                    expanded = bankMenuOpen,
-                    onExpandedChange = { bankMenuOpen = !bankMenuOpen },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                ExposedDropdownMenuBox(expanded = bankMenuOpen, onExpandedChange = { bankMenuOpen = !bankMenuOpen }, modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
-                        value = customBankName.ifEmpty { GULF_BANKS[0] },
-                        onValueChange = {},
-                        readOnly = true,
+                        value = customBankName.ifEmpty { GULF_BANKS[0] }, onValueChange = {}, readOnly = true,
                         label = { Text("Select Savings Bank") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = bankMenuOpen) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.menuAnchor().fillMaxWidth()
                     )
-                    ExposedDropdownMenu(
-                        expanded = bankMenuOpen,
-                        onDismissRequest = { bankMenuOpen = false }
-                    ) {
+                    ExposedDropdownMenu(expanded = bankMenuOpen, onDismissRequest = { bankMenuOpen = false }) {
                         GULF_BANKS.forEach { bName ->
-                            DropdownMenuItem(
-                                text = { Text(bName) },
-                                onClick = {
-                                    customBankName = bName
-                                    bankMenuOpen = false
-                                }
-                            )
+                            DropdownMenuItem(text = { Text(bName) }, onClick = { customBankName = bName; bankMenuOpen = false })
                         }
                     }
                 }
@@ -370,27 +277,15 @@ fun AuthScreen(onSuccess: () -> Unit) {
 
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedTextField(
-                value = bankLast4,
-                onValueChange = { if (it.length <= 4) bankLast4 = it.filter { c -> c.isDigit() } },
-                label = { Text("Account Last 4 Digits Only") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                value = bankLast4, onValueChange = { if (it.length <= 4) bankLast4 = it.filter { c -> c.isDigit() } },
+                label = { Text("Account Last 4 Digits Only") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
             )
-
             Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                color = MintContainer.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Surface(color = MintContainer.copy(alpha = 0.7f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "Your money stays 100% safe in your own bank account—we never ask for passwords or full account numbers. Small daily discipline builds massive wealth.",
-                    fontSize = 12.sp,
-                    color = EmeraldDark,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(12.dp)
+                    fontSize = 12.sp, color = EmeraldDark, lineHeight = 17.sp, modifier = Modifier.padding(12.dp)
                 )
             }
         }
@@ -402,109 +297,67 @@ fun AuthScreen(onSuccess: () -> Unit) {
 
         Spacer(modifier = Modifier.height(20.dp))
         Button(
-            enabled = !loading,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            enabled = !loading, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(52.dp),
             onClick = {
                 errorMsg = null
                 val cleanLocal = phone.filter { it.isDigit() }
                 val fullPhone = selectedCountry.code.filter { it.isDigit() } + cleanLocal
-
-                if (cleanLocal.length < selectedCountry.digits) {
-                    errorMsg = "Please enter a valid ${selectedCountry.digits}-digit mobile number for ${selectedCountry.name}."
-                    return@Button
-                }
-                if (pin.length != 4) {
-                    errorMsg = "Please enter a 4-digit PIN."
-                    return@Button
-                }
+                if (cleanLocal.length < selectedCountry.digits) { errorMsg = "Please enter a valid ${selectedCountry.digits}-digit mobile number for ${selectedCountry.name}."; return@Button }
+                if (pin.length != 4) { errorMsg = "Please enter a 4-digit PIN."; return@Button }
 
                 loading = true
                 if (isReturningUser) {
-                    db.collection("users").document(fullPhone).get()
-                        .addOnSuccessListener { doc ->
-                            loading = false
-                            when {
-                                !doc.exists() -> errorMsg = "Account not found. Please register as a new user."
-                                doc.getString("pin") != pin -> errorMsg = "Incorrect PIN. Please try again."
-                                doc.getString("status") == "BANNED" -> errorMsg = "This account has been suspended due to withdrawal rule violations."
-                                else -> {
-                                    UserPrefs.saveUser(context, UserProfile(
-                                        name = doc.getString("name") ?: "",
-                                        phone = fullPhone,
-                                        email = doc.getString("email") ?: "",
-                                        currency = doc.getString("currency") ?: "INR",
-                                        dailyTarget = doc.getDouble("dailyTarget") ?: 20.0,
-                                        bankName = doc.getString("bankName") ?: "",
-                                        bankLast4 = doc.getString("bankLast4") ?: ""
-                                    ))
-                                    onSuccess()
-                                }
+                    db.collection("users").document(fullPhone).get().addOnSuccessListener { doc ->
+                        loading = false
+                        when {
+                            !doc.exists() -> errorMsg = "Account not found. Please register as a new user."
+                            doc.getString("pin") != pin -> errorMsg = "Incorrect PIN. Please try again."
+                            doc.getString("status") == "BANNED" -> errorMsg = "This account has been suspended due to withdrawal rule violations."
+                            else -> {
+                                UserPrefs.saveUser(context, UserProfile(
+                                    doc.getString("name") ?: "", fullPhone, doc.getString("email") ?: "",
+                                    doc.getString("currency") ?: "INR", doc.getDouble("dailyTarget") ?: 20.0,
+                                    doc.getString("bankName") ?: "", doc.getString("bankLast4") ?: ""
+                                ))
+                                onSuccess()
                             }
                         }
-                        .addOnFailureListener { loading = false; errorMsg = "Network error: ${it.message}" }
+                    }.addOnFailureListener { loading = false; errorMsg = "Network error: ${it.message}" }
                 } else {
-                    val targetVal = dailyTarget.toDoubleOrNull() ?: 0.0
-                    val finalBankName = if (isIndianFlow) {
-                        if (selectedIndianBank.ifscPrefix.isEmpty()) customBankName.trim() else selectedIndianBank.name
-                    } else {
-                        customBankName.ifEmpty { GULF_BANKS[0] }
+                    if (isCustomAmount) {
+                        val cVal = customAmountText.toIntOrNull() ?: 0
+                        if (cVal < 100) {
+                            loading = false
+                            errorMsg = "Minimum custom amount is 100. Starting with at least 100/day truly helps your wealth grow meaningfully!"
+                            return@Button
+                        }
                     }
-
+                    val targetVal = if (isCustomAmount) (customAmountText.toDoubleOrNull() ?: 0.0) else (dailyTarget.toDoubleOrNull() ?: 0.0)
+                    val finalBankName = if (isIndianFlow) { if (selectedIndianBank.ifscPrefix.isEmpty()) customBankName.trim() else selectedIndianBank.name } else customBankName.ifEmpty { GULF_BANKS[0] }
                     if (name.isBlank() || !email.contains("@") || finalBankName.isBlank() || bankLast4.length != 4 || targetVal <= 0) {
-                        loading = false
-                        errorMsg = "Please fill in all fields accurately."
-                        return@Button
+                        loading = false; errorMsg = "Please fill in all fields accurately."; return@Button
                     }
-
-                    // Strict Indian Bank IFSC Validation when Currency = INR & Country = +91
                     if (isIndianFlow) {
-                        val ifscRegex = Regex("^[A-Z]{4}0[A-Z0-9]{6}$")
-                        if (!ifscRegex.matches(ifscCode)) {
-                            loading = false
-                            errorMsg = "Invalid Indian IFSC code. Must be 11 characters (e.g. SBIN0001234)."
-                            return@Button
-                        }
-                        if (selectedIndianBank.ifscPrefix.isNotEmpty() && !ifscCode.startsWith(selectedIndianBank.ifscPrefix)) {
-                            loading = false
-                            errorMsg = "IFSC code must start with '${selectedIndianBank.ifscPrefix}' for ${selectedIndianBank.name}."
-                            return@Button
-                        }
+                        if (!Regex("^[A-Z]{4}0[A-Z0-9]{6}$").matches(ifscCode)) { loading = false; errorMsg = "Invalid Indian IFSC code. Must be 11 characters (e.g. SBIN0001234)."; return@Button }
+                        if (selectedIndianBank.ifscPrefix.isNotEmpty() && !ifscCode.startsWith(selectedIndianBank.ifscPrefix)) { loading = false; errorMsg = "IFSC code must start with '${selectedIndianBank.ifscPrefix}' for ${selectedIndianBank.name}."; return@Button }
                     }
-
                     val userMap = hashMapOf(
-                        "name" to name.trim(),
-                        "phone" to fullPhone,
-                        "countryCode" to selectedCountry.code,
-                        "email" to email.trim(),
-                        "pin" to pin,
-                        "currency" to currency,
-                        "dailyTarget" to targetVal,
-                        "bankName" to finalBankName,
-                        "ifscCode" to ifscCode,
-                        "bankLast4" to bankLast4,
-                        "totalSaved" to 0.0,
-                        "currentStreak" to 0,
-                        "todaySaved" to false,
-                        "penaltyAmount" to 0.0,
-                        "strikes" to 0,
-                        "status" to "ACTIVE",
-                        "createdAt" to System.currentTimeMillis()
+                        "name" to name.trim(), "phone" to fullPhone, "countryCode" to selectedCountry.code, "email" to email.trim(),
+                        "pin" to pin, "currency" to currency, "dailyTarget" to targetVal, "bankName" to finalBankName, "ifscCode" to ifscCode,
+                        "bankLast4" to bankLast4, "totalSaved" to 0.0, "currentStreak" to 0, "todaySaved" to false, "penaltyAmount" to 0.0,
+                        "strikes" to 0, "status" to "ACTIVE", "createdAt" to System.currentTimeMillis()
                     )
-                    db.collection("users").document(fullPhone).set(userMap)
-                        .addOnSuccessListener {
-                            loading = false
-                            UserPrefs.saveUser(context, UserProfile(name.trim(), fullPhone, email.trim(), currency, targetVal, finalBankName, bankLast4))
-                            onSuccess()
-                        }
-                        .addOnFailureListener { loading = false; errorMsg = "Registration failed: ${it.message}" }
+                    db.collection("users").document(fullPhone).set(userMap).addOnSuccessListener {
+                        loading = false
+                        UserPrefs.saveUser(context, UserProfile(name.trim(), fullPhone, email.trim(), currency, targetVal, finalBankName, bankLast4))
+                        onSuccess()
+                    }.addOnFailureListener { loading = false; errorMsg = "Registration failed: ${it.message}" }
                 }
             }
         ) {
             if (loading) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
             else Text(if (isReturningUser) "Sign In" else "Start Savings Journey", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
-
         Spacer(modifier = Modifier.height(10.dp))
         TextButton(onClick = { isReturningUser = !isReturningUser; errorMsg = null }) {
             Text(if (isReturningUser) "New here? Create an account" else "Already registered? Sign in")

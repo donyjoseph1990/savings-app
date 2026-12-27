@@ -96,13 +96,12 @@ fun DashboardScreen(
 
     var showPlanDialog by remember { mutableStateOf(false) }
     var selectedNewAmount by remember { mutableStateOf(user.dailyTarget.toInt()) }
+    var customPlanInput by remember { mutableStateOf("") }
 
-    // Change Bank Account Dialog State
     var showBankDialog by remember { mutableStateOf(false) }
     var newBankName by remember { mutableStateOf(user.bankName) }
     var newBankLast4 by remember { mutableStateOf(user.bankLast4) }
 
-    // Receipt Verification State
     var verifyingReceipt by remember { mutableStateOf(false) }
     val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -119,31 +118,22 @@ fun DashboardScreen(
     val todayQuote = DAILY_QUOTES[dayOfYear % DAILY_QUOTES.size]
     val presetAmounts = if (user.currency == "INR") listOf(20, 30, 50, 80, 100, 150) else listOf(5, 10, 20, 50, 100)
 
-    LaunchedEffect(Unit) {
-        delay(1450)
-        introPhase = false
-    }
+    LaunchedEffect(Unit) { delay(1450); introPhase = false }
 
     DisposableEffect(lifecycleOwner) {
         val prefs = context.getSharedPreferences(UserPrefs.PREF_NAME, Context.MODE_PRIVATE)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            stats = UserPrefs.getStats(context)
-            user = UserPrefs.getUser(context)
+            stats = UserPrefs.getStats(context); user = UserPrefs.getUser(context)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 permsHealthy = PermissionChecker.checkAll(context).notifListener
-                stats = UserPrefs.getStats(context)
-                user = UserPrefs.getUser(context)
+                stats = UserPrefs.getStats(context); user = UserPrefs.getUser(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            prefs.unregisterOnSharedPreferenceChangeListener(listener)
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener); lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     if (showBankDialog) {
@@ -154,38 +144,19 @@ fun DashboardScreen(
                 Column {
                     Text("Update the savings account you want this app to track.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = newBankName,
-                        onValueChange = { newBankName = it },
-                        label = { Text("Bank Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    OutlinedTextField(value = newBankName, onValueChange = { newBankName = it }, label = { Text("Bank Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = newBankLast4,
-                        onValueChange = { if (it.length <= 4) newBankLast4 = it.filter { c -> c.isDigit() } },
-                        label = { Text("Account Last 4 Digits") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    OutlinedTextField(value = newBankLast4, onValueChange = { if (it.length <= 4) newBankLast4 = it.filter { c -> c.isDigit() } }, label = { Text("Account Last 4 Digits") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
-                Button(
-                    enabled = newBankName.isNotBlank() && newBankLast4.length == 4,
-                    onClick = {
-                        UserPrefs.updateBankAccount(context, newBankName.trim(), newBankLast4)
-                        user = UserPrefs.getUser(context)
-                        if (user.phone.isNotEmpty()) {
-                            FirebaseFirestore.getInstance().collection("users").document(user.phone)
-                                .update(mapOf("bankName" to newBankName.trim(), "bankLast4" to newBankLast4))
-                        }
-                        showBankDialog = false
-                        Toast.makeText(context, "Bank account updated to •••• $newBankLast4", Toast.LENGTH_SHORT).show()
-                    }
-                ) { Text("Save") }
+                Button(enabled = newBankName.isNotBlank() && newBankLast4.length == 4, onClick = {
+                    UserPrefs.updateBankAccount(context, newBankName.trim(), newBankLast4)
+                    user = UserPrefs.getUser(context)
+                    if (user.phone.isNotEmpty()) FirebaseFirestore.getInstance().collection("users").document(user.phone).update(mapOf("bankName" to newBankName.trim(), "bankLast4" to newBankLast4))
+                    showBankDialog = false
+                    Toast.makeText(context, "Bank account updated to •••• $newBankLast4", Toast.LENGTH_SHORT).show()
+                }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showBankDialog = false }) { Text("Cancel") } }
         )
@@ -194,24 +165,31 @@ fun DashboardScreen(
     if (showPlanDialog) {
         val currentAmt = user.dailyTarget.toInt()
         val cooldownDays = UserPrefs.daysUntilDowngradeAllowed(context)
-        val isDowngrade = selectedNewAmount < currentAmt
-        val canSave = selectedNewAmount != currentAmt && (!isDowngrade || cooldownDays == 0)
+        val usingCustom = customPlanInput.isNotEmpty()
+        val customVal = customPlanInput.toIntOrNull()
+        val customTooLow = usingCustom && (customVal == null || customVal < 100)
+        val effectiveAmount = if (usingCustom) (customVal ?: 0) else selectedNewAmount
+        val isDowngrade = effectiveAmount < currentAmt
+        val downgradeBlocked = isDowngrade && cooldownDays > 0
+        val canSave = !customTooLow && effectiveAmount > 0 && effectiveAmount != currentAmt && !downgradeBlocked
 
         AlertDialog(
-            onDismissRequest = { showPlanDialog = false },
+            onDismissRequest = { showPlanDialog = false; customPlanInput = "" },
             title = { Text("Change Daily Plan", fontWeight = FontWeight.Bold, color = EmeraldDark) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text("Upgrade anytime. Downgrade is allowed once every 30 days to protect your discipline.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     presetAmounts.forEach { amt ->
-                        val selected = selectedNewAmount == amt
+                        val selected = !usingCustom && selectedNewAmount == amt
                         val locked = amt < currentAmt && cooldownDays > 0
                         Surface(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = !locked) { selectedNewAmount = amt },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = !locked) {
+                                customPlanInput = ""; selectedNewAmount = amt
+                            },
                             color = when { selected -> EmeraldPrimary; locked -> Color(0xFFEEEEEE); else -> MintContainer.copy(alpha = 0.55f) }
                         ) {
-                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column {
                                     Text("${user.currency} $amt / day", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = if (selected) Color.White else if (locked) Color.Gray else EmeraldDark)
                                     Text("${user.currency} ${formatMoney(amt * 365.0)} / year", fontSize = 11.sp, color = if (selected) Color(0xFFA7F3D0) else Color.Gray)
@@ -224,22 +202,53 @@ fun DashboardScreen(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = MintContainer)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Or Enter Custom Daily Amount", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = customPlanInput,
+                        onValueChange = { if (it.length <= 6) customPlanInput = it.filter { c -> c.isDigit() } },
+                        label = { Text("Custom Amount (${user.currency}, min 100)") },
+                        placeholder = { Text("e.g. 125, 200, 500") },
+                        isError = customTooLow || (usingCustom && downgradeBlocked),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    if (customTooLow) {
+                        Text(
+                            text = "Minimum custom amount is 100. Starting with at least 100/day truly helps your wealth grow meaningfully!",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.error, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp)
+                        )
+                    } else if (usingCustom && downgradeBlocked) {
+                        Text(
+                            text = "Downgrade is locked for $cooldownDays more days. Choose ${user.currency} $currentAmt or higher.",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.error, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp)
+                        )
+                    } else if (usingCustom && customVal != null && customVal >= 100) {
+                        Text(
+                            text = "365-Day Goal: ${user.currency} ${formatMoney(customVal * 365.0)} / year",
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary, modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(enabled = canSave, onClick = {
-                    UserPrefs.updateDailyTarget(context, selectedNewAmount.toDouble(), isDowngrade)
+                    UserPrefs.updateDailyTarget(context, effectiveAmount.toDouble(), isDowngrade)
                     user = UserPrefs.getUser(context)
                     if (user.phone.isNotEmpty()) {
-                        val map = mutableMapOf<String, Any>("dailyTarget" to selectedNewAmount.toDouble())
+                        val map = mutableMapOf<String, Any>("dailyTarget" to effectiveAmount.toDouble())
                         if (isDowngrade) map["lastDowngradeAt"] = System.currentTimeMillis()
                         FirebaseFirestore.getInstance().collection("users").document(user.phone).update(map)
                     }
-                    showPlanDialog = false
-                    Toast.makeText(context, "Daily plan updated to ${user.currency} $selectedNewAmount!", Toast.LENGTH_SHORT).show()
+                    showPlanDialog = false; customPlanInput = ""
+                    Toast.makeText(context, "Daily plan updated to ${user.currency} $effectiveAmount!", Toast.LENGTH_SHORT).show()
                 }) { Text("Save Plan") }
             },
-            dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showPlanDialog = false; customPlanInput = "" }) { Text("Cancel") } }
         )
     }
 
@@ -250,12 +259,9 @@ fun DashboardScreen(
             text = {
                 Column {
                     OutlinedTextField(
-                        value = adminPinInput,
-                        onValueChange = { if (it.length <= 6) { adminPinInput = it.filter { c -> c.isDigit() }; pinError = false } },
-                        label = { Text("Enter Secret PIN") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                        value = adminPinInput, onValueChange = { if (it.length <= 6) { adminPinInput = it.filter { c -> c.isDigit() }; pinError = false } },
+                        label = { Text("Enter Secret PIN") }, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
                     if (pinError) { Spacer(modifier = Modifier.height(6.dp)); Text("Incorrect PIN.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                 }
@@ -332,7 +338,6 @@ fun DashboardScreen(
                     }
                 }
 
-                // Hero Card with Verify Receipt Fallback
                 Box(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(
                         Brush.linearGradient(if (stats.isTodayCompleted) listOf(Color(0xFF0B6E4F), Color(0xFF064E3B)) else listOf(Color(0xFF063829), Color(0xFF0A5C43)))
@@ -360,11 +365,8 @@ fun DashboardScreen(
                                 enabled = !verifyingReceipt,
                                 onClick = { receiptPicker.launch("image/*") },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF4C430), contentColor = EmeraldDark),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(if (verifyingReceipt) "Verifying Receipt..." else "Verify Payment Screenshot", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
+                                shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            ) { Text(if (verifyingReceipt) "Verifying Receipt..." else "Verify Payment Screenshot", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
                 }
@@ -399,7 +401,7 @@ fun DashboardScreen(
                                 Text("365-Day Wealth Goal", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = EmeraldDark)
                                 Text("${user.currency} ${formatMoney(user.dailyTarget)} daily plan", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(onClick = { selectedNewAmount = user.dailyTarget.toInt(); showPlanDialog = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                            TextButton(onClick = { selectedNewAmount = user.dailyTarget.toInt(); customPlanInput = ""; showPlanDialog = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                                 Text("Change Plan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
                             }
                         }
@@ -433,7 +435,6 @@ fun DashboardScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Linked Account Chip + Change Bank Button
                 Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
