@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -40,7 +41,9 @@ fun AppRoot() {
 
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var isDownloading by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableStateOf(0) }
+    var updateState by remember { mutableStateOf(UpdateState()) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(Unit) { updateInfo = AutoUpdater.checkForUpdate() }
 
@@ -109,24 +112,58 @@ fun AppRoot() {
                     Text("Update now to get the latest improvements and features.")
                     if (isDownloading) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        LinearProgressIndicator(progress = { downloadProgress / 100f }, modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            progress = { updateState.progress / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("Downloading... $downloadProgress%", fontSize = 12.sp)
+                        Text(updateState.statusText, fontSize = 12.sp)
+                    }
+                    if (updateError != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(updateError!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                     }
                 }
             },
             confirmButton = {
-                Button(enabled = !isDownloading, onClick = {
-                    isDownloading = true
-                    scope.launch {
-                        val ok = AutoUpdater.downloadAndInstall(context, updateInfo!!.apkUrl) { downloadProgress = it }
-                        isDownloading = false
-                        if (!ok) Toast.makeText(context, "Download failed. Please try again.", Toast.LENGTH_SHORT).show()
+                Button(
+                    enabled = !isDownloading,
+                    onClick = {
+                        updateError = null
+                        isDownloading = true
+                        updateState = UpdateState(0, "Starting download...")
+                        downloadJob = scope.launch {
+                            val err = AutoUpdater.downloadAndInstallWithState(context, updateInfo!!.apkUrl) {
+                                updateState = it
+                            }
+                            isDownloading = false
+                            if (err != null) updateError = err
+                        }
                     }
-                }) { Text(if (isDownloading) "Downloading..." else "Update Now") }
+                ) {
+                    Text(if (isDownloading) "Downloading..." else "Update Now")
+                }
             },
             dismissButton = {
-                if (!isDownloading) TextButton(onClick = { updateInfo = null }) { Text("Later") }
+                Row {
+                    TextButton(onClick = {
+                        AutoUpdater.openInBrowser(context, updateInfo!!.apkUrl)
+                    }) {
+                        Text("Browser")
+                    }
+                    TextButton(onClick = {
+                        if (isDownloading) {
+                            downloadJob?.cancel()
+                            AutoUpdater.cancelActive(context)
+                            isDownloading = false
+                            updateError = "Cancelled. Retry or tap Browser."
+                        } else {
+                            updateInfo = null
+                        }
+                    }) {
+                        Text(if (isDownloading) "Cancel" else "Later")
+                    }
+                }
             }
         )
     }
