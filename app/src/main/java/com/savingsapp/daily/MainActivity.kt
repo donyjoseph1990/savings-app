@@ -99,7 +99,7 @@ fun AppRoot() {
     }
 
     LaunchedEffect(isLoggedIn, allPermsGranted, startDateSelected, accountStatus) {
-        if (isLoggedIn if (isLoggedIn && allPermsGranted && accountStatus != "BANNED")if (isLoggedIn && allPermsGranted && accountStatus != "BANNED") allPermsGranted if (isLoggedIn && allPermsGranted && accountStatus != "BANNED")if (isLoggedIn && allPermsGranted && accountStatus != "BANNED") startDateSelected if (isLoggedIn && allPermsGranted && accountStatus != "BANNED")if (isLoggedIn && allPermsGranted && accountStatus != "BANNED") accountStatus != "BANNED") {
+        if (isLoggedIn && allPermsGranted && startDateSelected && accountStatus != "BANNED") {
             NagScheduler.scheduleNext(context)
         }
     }

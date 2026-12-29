@@ -343,6 +343,8 @@ fun DashboardScreen(
                 if (activeTab == "MONTHLY") {
                     MonthlySavingsSection(user = user, dailyTotalSaved = stats.totalSaved)
                 } else {
+                    StartDateDashboardCard()
+
                     if (!permsHealthy) {
                         Surface(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = RoundedCornerShape(18.dp), color = Color(0xFFFFEBEE)) {
                             Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
