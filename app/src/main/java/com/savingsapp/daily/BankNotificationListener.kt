@@ -41,6 +41,9 @@ class BankNotificationListener : NotificationListenerService() {
         )
 
         fun parseAndApply(context: Context, fullMessage: String, isTest: Boolean): String {
+            if (!isTest && (!StartDatePrefs.isSelected(context) || !StartDatePrefs.hasStarted(context))) {
+                return "Ignored: Waiting for start date (${StartDatePrefs.displayDate(context)})."
+            }
             val lower = fullMessage.lowercase()
             if (ignorePromoWords.any { lower.contains(it) }) return "Ignored: OTP or promotional message."
 

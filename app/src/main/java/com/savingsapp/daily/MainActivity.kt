@@ -35,6 +35,7 @@ fun AppRoot() {
     val scope = rememberCoroutineScope()
     var isLoggedIn by remember { mutableStateOf(UserPrefs.isLoggedIn(context)) }
     var allPermsGranted by remember { mutableStateOf(PermissionChecker.checkAll(context).allGranted) }
+    var startDateSelected by remember { mutableStateOf(StartDatePrefs.isSelected(context)) }
     var accountStatus by remember { mutableStateOf(UserPrefs.getStats(context).status) }
     var strikes by remember { mutableStateOf(UserPrefs.getStats(context).strikes) }
     var showAdminPanel by remember { mutableStateOf(false) }
@@ -97,8 +98,8 @@ fun AppRoot() {
         onDispose { reg?.remove() }
     }
 
-    LaunchedEffect(isLoggedIn, allPermsGranted, accountStatus) {
-        if (isLoggedIn && allPermsGranted && accountStatus != "BANNED") {
+    LaunchedEffect(isLoggedIn, allPermsGranted, startDateSelected, accountStatus) {
+        if (isLoggedIn if (isLoggedIn && allPermsGranted && accountStatus != "BANNED")if (isLoggedIn && allPermsGranted && accountStatus != "BANNED") allPermsGranted if (isLoggedIn && allPermsGranted && accountStatus != "BANNED")if (isLoggedIn && allPermsGranted && accountStatus != "BANNED") startDateSelected if (isLoggedIn && allPermsGranted && accountStatus != "BANNED")if (isLoggedIn && allPermsGranted && accountStatus != "BANNED") accountStatus != "BANNED") {
             NagScheduler.scheduleNext(context)
         }
     }
@@ -172,6 +173,7 @@ fun AppRoot() {
         !isLoggedIn -> AuthScreen(onSuccess = {
             isLoggedIn = true
             allPermsGranted = PermissionChecker.checkAll(context).allGranted
+            startDateSelected = StartDatePrefs.isSelected(context)
             accountStatus = UserPrefs.getStats(context).status
         })
         showAdminPanel -> AdminScreen(onBack = { showAdminPanel = false })
@@ -185,6 +187,7 @@ fun AppRoot() {
             }
         )
         !allPermsGranted -> PermissionsScreen(onAllGranted = { allPermsGranted = true })
+        !startDateSelected -> StartDateScreen(onDateSelected = { startDateSelected = true })
         else -> DashboardScreen(
             onLogout = {
                 NagScheduler.cancelNagging(context)

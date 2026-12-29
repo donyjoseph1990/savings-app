@@ -44,15 +44,19 @@ object NagScheduler {
     fun scheduleNext(context: Context, delayMs: Long = NAG_INTERVAL_MS) {
         if (!UserPrefs.isLoggedIn(context)) return
         val stats = UserPrefs.getStats(context)
-        if (stats.status == "BANNED") {
+        if (stats.status == "BANNED" || !StartDatePrefs.isSelected(context)) {
             cancelNagging(context)
             return
         }
 
-        val triggerAt = if (stats.isTodayCompleted) {
-            nextMorning9AmMillis()
-        } else {
-            System.currentTimeMillis() + delayMs
+        val startDate = StartDatePrefs.getStartDate(context)
+        val triggerAt = when {
+            startDate != null && !StartDatePrefs.hasStarted(context) -> {
+                dismissVisibleNotification(context)
+                StartDatePrefs.startMorning9AmMillis(startDate)
+            }
+            stats.isTodayCompleted -> nextMorning9AmMillis()
+            else -> System.currentTimeMillis() + delayMs
         }
 
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -75,17 +79,36 @@ object NagScheduler {
         }
     }
 
-    fun cancelNagging(context: Context) {
+    private fun dismissVisibleNotification(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(NAG_NOTIF_ID)
+    }
+
+    fun cancelNagging(context: Context) {
+        dismissVisibleNotification(context)
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, NagAlarmReceiver::class.java)
+        val pi = PendingIntent.getBroadcast(
+            context,
+            ALARM_REQ_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        am.cancel(pi)
     }
 
     fun showNagNotification(context: Context) {
         if (!UserPrefs.isLoggedIn(context)) return
         val user = UserPrefs.getUser(context)
         val stats = UserPrefs.getStats(context)
-        if (stats.isTodayCompleted || stats.status == "BANNED") {
+
+        if (!StartDatePrefs.isSelected(context) || stats.isTodayCompleted || stats.status == "BANNED") {
             cancelNagging(context)
+            return
+        }
+        if (!StartDatePrefs.hasStarted(context)) {
+            dismissVisibleNotification(context)
+            scheduleNext(context)
             return
         }
 
@@ -153,6 +176,7 @@ object NagScheduler {
             set(Calendar.HOUR_OF_DAY, 9)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
         }
         return cal.timeInMillis
     }
